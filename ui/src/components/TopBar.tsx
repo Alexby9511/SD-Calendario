@@ -73,7 +73,6 @@ export function TopBar(props: Props) {
           </button>
           {networkOpen && <div className="top-popover network-popover">
             <div className="popover-heading"><span>Estado distribuido</span><small>sync #{props.cursor}</small></div>
-            {props.syncError && <p className="sync-error">{props.syncError}</p>}
             <label className="switch-row"><span><strong>Modo offline</strong><small>Acumular en el Outbox</small></span><input type="checkbox" checked={props.offline} onChange={(e) => props.onOffline(e.target.checked)} /></label>
             <button className="popover-action" onClick={props.onSync}><RefreshCw size={15} /> Sincronizar ahora</button>
             <button className="popover-action" onClick={props.onInspector}>Abrir inspector técnico</button>

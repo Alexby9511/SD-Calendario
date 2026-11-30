@@ -124,7 +124,7 @@ export function ShareCalendarModal(props: Props) {
           >
             <option value="details">Ver los detalles de los eventos</option>
             <option value="edit">Realizar cambios</option>
-            <option value="freebusy">Ver solo disponible/ocupado</option>
+            <option value="freebusy">Ver solo disponibilidad (ocupado/disponible)</option>
           </select>
           <p>{permissionDescription[permission]}</p>
           <small className="share-local-note">
