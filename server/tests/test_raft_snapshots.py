@@ -1,3 +1,4 @@
+"""Tests raft snapshots behavior and its edge cases."""
 import json
 import random
 
@@ -15,22 +16,27 @@ class Counter:
     """Tiny deterministic state machine with a JSON snapshot format."""
 
     def __init__(self):
+        """Initialize the instance and its required state."""
         self.value = 0
 
     def apply(self, command):
+        """Apply a command and return its result."""
         self.value += int(command.get("delta", 1))
         return {"value": self.value}
 
     def snapshot(self) -> bytes:
+        """Serialize the current state for durable snapshot storage."""
         return json.dumps(
             {"value": self.value}, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
 
     def restore(self, data: bytes) -> None:
+        """Replace the current state with the supplied snapshot."""
         self.value = int(json.loads(data.decode("utf-8"))["value"])
 
 
 def cluster(size: int = 5, seed: int = 7):
+    """Create a test Raft cluster with the supplied state machine."""
     clock = FakeClock()
     network = InMemoryNetwork()
     nodes = {}
@@ -56,12 +62,14 @@ def cluster(size: int = 5, seed: int = 7):
 
 
 def elect_leader(clock, nodes, leader_id: str = "n0"):
+    """Elect leader."""
     clock.advance(1.0)
     nodes[leader_id].tick()
     assert nodes[leader_id].role is Role.LEADER
 
 
 def test_take_snapshot_compacts_applied_prefix():
+    """Verify that take snapshot compacts applied prefix."""
     clock, _, nodes, machines = cluster()
     elect_leader(clock, nodes)
     for _ in range(3):
@@ -77,6 +85,7 @@ def test_take_snapshot_compacts_applied_prefix():
 
 
 def test_lagging_follower_installs_snapshot_and_catches_up():
+    """Verify that lagging follower installs snapshot and catches up."""
     clock, network, nodes, machines = cluster()
     elect_leader(clock, nodes)
     network.cut("n0", "n4")
@@ -98,6 +107,7 @@ def test_lagging_follower_installs_snapshot_and_catches_up():
 
 
 def test_stale_snapshot_term_is_rejected():
+    """Verify that stale snapshot term is rejected."""
     _, _, nodes, _ = cluster()
     node = nodes["n0"]
     node.handle_request_vote(
@@ -117,6 +127,7 @@ def test_stale_snapshot_term_is_rejected():
 
 
 def test_snapshot_below_commit_index_is_ignored():
+    """Verify that snapshot below commit index is ignored."""
     clock, _, nodes, machines = cluster()
     elect_leader(clock, nodes)
     assert nodes["n0"].propose({"delta": 1}) is not None
@@ -140,6 +151,7 @@ def test_snapshot_below_commit_index_is_ignored():
 
 
 def test_save_snapshot_drops_compacted_entries(tmp_path):
+    """Verify that save snapshot drops compacted entries."""
     path = tmp_path / "raft.db"
     with SQLiteStorage(path) as storage:
         storage.save_meta(1, "n0")
@@ -158,6 +170,7 @@ def test_save_snapshot_drops_compacted_entries(tmp_path):
 
 
 def test_snapshot_without_restorer_fails_fast(tmp_path):
+    """Verify that snapshot without restorer fails fast."""
     path = tmp_path / "raft.db"
     storage = SQLiteStorage(path)
     storage.save_snapshot(1, 1, b'{"value":2}')
@@ -175,6 +188,7 @@ def test_snapshot_without_restorer_fails_fast(tmp_path):
 
 
 def test_snapshot_survives_restart_and_restores_state(tmp_path):
+    """Verify that snapshot survives restart and restores state."""
     path = tmp_path / "raft.db"
     machine = Counter()
     storage = SQLiteStorage(path)
@@ -218,11 +232,13 @@ def test_snapshot_survives_restart_and_restores_state(tmp_path):
 
 
 def test_restart_and_new_leader_commits_recovered_calendar_state(tmp_path):
+    """Verify that restart and new leader commits recovered calendar state."""
     clock = FakeClock()
     network = InMemoryNetwork()
     node_ids = ("n0", "n1", "n2")
 
     def create_replicas():
+        """Create replicas."""
         nodes = {}
         machines = {}
         storages = {}
@@ -291,6 +307,7 @@ def test_restart_and_new_leader_commits_recovered_calendar_state(tmp_path):
 
 
 def test_snapshot_threshold_compacts_automatically(tmp_path):
+    """Verify that snapshot threshold compacts automatically."""
     path = tmp_path / "raft.db"
     machine = Counter()
     storage = SQLiteStorage(path)
@@ -322,21 +339,27 @@ class _FailingSnapshotStorage:
     """Storage whose snapshot write always fails."""
 
     def load_meta(self):
+        """Load meta."""
         return {}
 
     def save_meta(self, *args, **kwargs):
+        """Persist meta."""
         pass
 
     def load_log(self):
+        """Load log."""
         return []
 
     def save_log(self, *args, **kwargs):
+        """Persist log."""
         pass
 
     def save_snapshot(self, *args, **kwargs):
+        """Persist snapshot."""
         raise OSError("disk full")
 
     def load_snapshot(self):
+        """Load snapshot."""
         return None
 
 
@@ -344,13 +367,16 @@ class _FailingLogClearStorage(_FailingSnapshotStorage):
     """Storage whose snapshot write succeeds but whose log clear fails."""
 
     def save_snapshot(self, *args, **kwargs):
+        """Persist snapshot."""
         pass
 
     def save_log(self, *args, **kwargs):
+        """Persist log."""
         raise OSError("disk full")
 
 
 def test_failed_snapshot_persistence_does_not_restore_the_state_machine():
+    """Verify that failed snapshot persistence does not restore the state machine."""
     restored = []
     node = RaftNode(
         "n0",
@@ -379,6 +405,7 @@ def test_failed_snapshot_persistence_does_not_restore_the_state_machine():
 
 
 def test_failed_log_clear_does_not_restore_the_state_machine():
+    """Verify that failed log clear does not restore the state machine."""
     restored = []
     node = RaftNode(
         "n0",

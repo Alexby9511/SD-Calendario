@@ -1,3 +1,4 @@
+"""Starts the calendar API, connects to Ray, and initializes the Raft cluster."""
 import argparse
 import os
 import queue
@@ -12,12 +13,7 @@ from server.ray_app.raft_placement import PLACEMENT_MODES, alive_node_count
 
 
 def connect_ray(address, attempts: int = 2) -> None:
-    """Connect to the Ray cluster, retrying transient client-server races.
-
-    The head exposes a single Ray Client port. When several APIs connect at
-    the same instant, the per-connection proxy can fail to start on its
-    allocated port; a short retry lets the proxy assign another one.
-    """
+    """Connect to the Ray cluster, retrying transient client-server races."""
     import ray
 
     logger = get_logger("raft.startup")
@@ -31,6 +27,7 @@ def connect_ray(address, attempts: int = 2) -> None:
             result = queue.Queue(maxsize=1)
 
             def initialize() -> None:
+                """Connect the local Ray client to the configured cluster."""
                 try:
                     ray.init(address=address, ignore_reinit_error=True)
                     result.put(None)
@@ -68,6 +65,7 @@ def connect_ray(address, attempts: int = 2) -> None:
 
 
 def _scan_existing_raft_db_indices(data_dir: str) -> dict[str, tuple[int, int]]:
+    """Scan existing raft db indices."""
     import json
     import sqlite3
 
@@ -174,12 +172,7 @@ def start_raft_cluster(
     namespace: str,
     placement_mode: str = "auto",
 ) -> None:
-    """Start (or attach to) the Raft replicas and wire them into the API.
-
-    The replicas and their tickers are detached Ray actors: they survive the
-    death of this API process, so several API instances can serve the same
-    cluster.
-    """
+    """Start (or attach to) the Raft replicas and wire them into the API."""
     import ray
 
     from server.ray_app.api import set_cluster
@@ -312,6 +305,7 @@ def start_raft_cluster(
 
 
 def main() -> None:
+    """Parse command-line options and start the API and optional Ray cluster."""
     ray_monitor = None
     parser = argparse.ArgumentParser(description="SD Calendario sobre Ray")
     parser.add_argument("--ray-address", default=None)
@@ -356,6 +350,7 @@ def main() -> None:
         from server.ray_app.ray_monitor import RayConnectionMonitor
 
         def reattach_raft_cluster() -> None:
+            """Reattach raft cluster."""
             from server.ray_app.api import reset_coordinator
 
             reset_coordinator()

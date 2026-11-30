@@ -1,3 +1,4 @@
+"""Tests fsm behavior and its edge cases."""
 import copy
 
 import pytest
@@ -8,6 +9,7 @@ from server.ray_app.state import CalendarState
 
 
 def request(msg_id="01J00000000000000000000000", sequence=1, sender="alice", uid=None):
+    """Build a calendar request command for state-machine tests."""
     return {
         "deployment_id": "dep1",
         "group_id": "team",
@@ -24,6 +26,7 @@ def request(msg_id="01J00000000000000000000000", sequence=1, sender="alice", uid
 
 
 def test_request_and_snapshot_replay():
+    """Verify that request and snapshot replay."""
     fsm = CalendarFSM()
     first = fsm.apply(request())
     assert first["code"] == 200
@@ -37,6 +40,7 @@ def test_request_and_snapshot_replay():
 
 
 def test_read_snapshot_omits_sync_history():
+    """Verify that read snapshot omits sync history."""
     fsm = CalendarFSM()
     assert fsm.apply(request())["code"] == 200
 
@@ -48,6 +52,7 @@ def test_read_snapshot_omits_sync_history():
 
 
 def test_registered_accounts_are_replicated_in_snapshots():
+    """Verify that registered accounts are replicated in snapshots."""
     fsm = CalendarFSM()
     command = {
         "internal_type": "REGISTER_ACCOUNT",
@@ -67,6 +72,7 @@ def test_registered_accounts_are_replicated_in_snapshots():
 
 
 def test_lone_surrogate_command_is_rejected_without_touching_the_log():
+    """Verify that lone surrogate command is rejected without touching the log."""
     state = CalendarState()
     command = request()
     command["group_id"] = "\ud800"
@@ -79,6 +85,7 @@ def test_lone_surrogate_command_is_rejected_without_touching_the_log():
 
 
 def test_system_identity_cannot_be_registered():
+    """Verify that system identity cannot be registered."""
     fsm = CalendarFSM()
     command = {
         "internal_type": "REGISTER_ACCOUNT",
@@ -96,6 +103,7 @@ def test_system_identity_cannot_be_registered():
 
 
 def test_unordered_creation_does_not_consume_index():
+    """Verify that unordered creation does not consume index."""
     fsm = CalendarFSM()
     result = fsm.apply(request(sequence=2))
     assert result["code"] == 409
@@ -104,6 +112,7 @@ def test_unordered_creation_does_not_consume_index():
 
 
 def _event_and_mutator(command_type):
+    """Build an event and a function that updates its state."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -138,6 +147,7 @@ def _event_and_mutator(command_type):
 
 @pytest.mark.parametrize("command_type", ["CANCEL", "CLOSE_POLL", "REOPEN", "COUNTER"])
 def test_mutating_commands_reject_stale_sequences(command_type):
+    """Verify that mutating commands reject stale sequences."""
     fsm, proposal, command = _event_and_mutator(command_type)
 
     result = fsm.apply(command)
@@ -151,6 +161,7 @@ def test_mutating_commands_reject_stale_sequences(command_type):
 
 @pytest.mark.parametrize("command_type", ["CANCEL", "CLOSE_POLL", "REOPEN", "COUNTER"])
 def test_mutating_commands_advance_the_event_sequence(command_type):
+    """Verify that mutating commands advance the event sequence."""
     fsm, proposal, command = _event_and_mutator(command_type)
     if command_type == "REOPEN":
         fsm.events[proposal["uid"]]["state"] = "CONFIRMED"
@@ -163,6 +174,7 @@ def test_mutating_commands_advance_the_event_sequence(command_type):
 
 
 def test_stale_request_update_is_an_explicit_conflict():
+    """Verify that stale request update is an explicit conflict."""
     fsm = CalendarFSM()
     original = request()
     assert fsm.apply(original)["code"] == 200
@@ -180,6 +192,7 @@ def test_stale_request_update_is_an_explicit_conflict():
 
 
 def test_group_replies_confirm_after_all_attendees_accept():
+    """Verify that group replies confirm after all attendees accept."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -201,6 +214,7 @@ def test_group_replies_confirm_after_all_attendees_accept():
 
 
 def test_majority_confirmation_uses_the_selected_rule():
+    """Verify that majority confirmation uses the selected rule."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -225,6 +239,7 @@ def test_majority_confirmation_uses_the_selected_rule():
 
 
 def test_counter_clears_replies_to_the_previous_time():
+    """Verify that counter clears replies to the previous time."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -275,6 +290,7 @@ def test_counter_clears_replies_to_the_previous_time():
 
 
 def test_personal_privacy_controls_freebusy_without_hiding_organizer_conflicts():
+    """Verify that personal privacy controls freebusy without hiding organizer conflicts."""
     fsm = CalendarFSM()
     event = request()
     event["payload"] = {
@@ -314,6 +330,7 @@ def test_personal_privacy_controls_freebusy_without_hiding_organizer_conflicts()
 
 
 def test_organizer_can_close_and_reopen_poll_and_counters_sync():
+    """Verify that organizer can close and reopen poll and counters sync."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -354,6 +371,7 @@ def test_organizer_can_close_and_reopen_poll_and_counters_sync():
 
 
 def test_calendar_share_controls_private_visibility_and_edit_access():
+    """Verify that calendar share controls private visibility and edit access."""
     fsm = CalendarFSM()
     share = request()
     share["type"] = "SHARE_CALENDAR"
@@ -413,6 +431,7 @@ def test_calendar_share_controls_private_visibility_and_edit_access():
 
 
 def test_custom_calendar_share_controls_event_visibility_and_edit_access():
+    """Verify that custom calendar share controls event visibility and edit access."""
     fsm = CalendarFSM()
     custom_calendar_id = "custom-calendar-123"
     share = request()
@@ -485,6 +504,7 @@ def test_custom_calendar_share_controls_event_visibility_and_edit_access():
 
 
 def test_default_calendar_share_does_not_expose_custom_calendar_events():
+    """Verify that default calendar share does not expose custom calendar events."""
     fsm = CalendarFSM()
     share = request()
     share["type"] = "SHARE_CALENDAR"
@@ -512,6 +532,7 @@ def test_default_calendar_share_does_not_expose_custom_calendar_events():
 
 
 def test_freebusy_share_only_counts_events_in_the_shared_calendar():
+    """Verify that freebusy share only counts events in the shared calendar."""
     fsm = CalendarFSM()
     share = request(sender="bob")
     share["type"] = "SHARE_CALENDAR"
@@ -560,6 +581,7 @@ def test_freebusy_share_only_counts_events_in_the_shared_calendar():
         assert fsm.apply(event)["code"] == 200
 
     def availability_at(hour: int) -> str:
+        """Calculate availability for the requested users and time range."""
         result = fsm.availability(
             ["bob"],
             f"2026-11-21T{hour:02}:00:00Z",
@@ -577,6 +599,7 @@ def test_freebusy_share_only_counts_events_in_the_shared_calendar():
 
 
 def test_availability_only_reports_users_who_shared_their_calendar():
+    """Verify that availability only reports users who shared their calendar."""
     fsm = CalendarFSM()
     for sender, msg_id in (("bob", "01J00000000000000000000051"), ("carol", "01J00000000000000000000052")):
         event = request(msg_id=msg_id, sender=sender)
@@ -607,6 +630,7 @@ def test_availability_only_reports_users_who_shared_their_calendar():
 
 
 def test_personal_event_of_another_user_does_not_block_or_leak():
+    """Verify that personal event of another user does not block or leak."""
     fsm = CalendarFSM()
     alice_event = request()
     alice_event["payload"] = {
@@ -658,6 +682,7 @@ def test_personal_event_of_another_user_does_not_block_or_leak():
 
 
 def test_shared_meeting_still_conflicts_for_its_participants():
+    """Verify that shared meeting still conflicts for its participants."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -696,6 +721,7 @@ def test_shared_meeting_still_conflicts_for_its_participants():
 
 
 def test_conflicting_personal_event_is_rejected():
+    """Verify that conflicting personal event is rejected."""
     fsm = CalendarFSM()
     first = request()
     first["payload"] = {
@@ -715,6 +741,7 @@ def test_conflicting_personal_event_is_rejected():
 
 
 def test_sync_and_availability_are_cursor_based_and_private():
+    """Verify that sync and availability are cursor based and private."""
     fsm = CalendarFSM()
     update = request()
     update["type"] = "BUSY_UPDATE"
@@ -738,6 +765,7 @@ def test_sync_and_availability_are_cursor_based_and_private():
 
 
 def test_sync_redacts_busy_updates_but_advances_past_their_log_indexes():
+    """Verify that sync redacts busy updates but advances past their log indexes."""
     fsm = CalendarFSM()
     update = request()
     update["type"] = "BUSY_UPDATE"
@@ -763,6 +791,7 @@ def test_sync_redacts_busy_updates_but_advances_past_their_log_indexes():
 
 
 def test_history_and_seen_are_bounded(monkeypatch):
+    """Verify that history and seen are bounded."""
     monkeypatch.setattr(fsm_module, "MAX_HISTORY_ENTRIES", 3)
     monkeypatch.setattr(fsm_module, "MAX_SEEN_PER_SENDER", 2)
     fsm = CalendarFSM()
@@ -784,6 +813,7 @@ def test_history_and_seen_are_bounded(monkeypatch):
 
 
 def test_sync_for_forces_a_snapshot_when_the_cursor_fell_out_of_history(monkeypatch):
+    """Verify that sync for forces a snapshot when the cursor fell out of history."""
     monkeypatch.setattr(fsm_module, "MAX_HISTORY_ENTRIES", 2)
     fsm = CalendarFSM()
     for n in range(4):
@@ -803,6 +833,7 @@ def test_sync_for_forces_a_snapshot_when_the_cursor_fell_out_of_history(monkeypa
 
 
 def test_sync_for_forces_a_snapshot_when_history_was_restored_empty():
+    """Verify that sync for forces a snapshot when history was restored empty."""
     fsm = CalendarFSM()
     for n in range(3):
         event = request(
@@ -829,6 +860,7 @@ def test_sync_for_forces_a_snapshot_when_history_was_restored_empty():
 
 
 def test_sync_for_includes_a_snapshot_when_an_evaluation_expires_a_visible_event():
+    """Verify that sync for includes a snapshot when an evaluation expires a visible event."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -856,6 +888,7 @@ def test_sync_for_includes_a_snapshot_when_an_evaluation_expires_a_visible_event
 
 
 def test_equal_busy_publication_sequence_is_ignored():
+    """Verify that equal busy publication sequence is ignored."""
     fsm = CalendarFSM()
     first = request()
     first["type"] = "BUSY_UPDATE"
@@ -881,6 +914,7 @@ def test_equal_busy_publication_sequence_is_ignored():
 
 
 def test_cancelled_event_does_not_block_a_new_event():
+    """Verify that cancelled event does not block a new event."""
     fsm = CalendarFSM()
     first = request()
     first["payload"] = {
@@ -907,6 +941,7 @@ def test_cancelled_event_does_not_block_a_new_event():
 
 
 def test_unsupported_commands_are_not_reported_as_success():
+    """Verify that unsupported commands are not reported as success."""
     fsm = CalendarFSM()
     command = request()
     command["type"] = "INVALID_COMMAND"
@@ -917,6 +952,7 @@ def test_unsupported_commands_are_not_reported_as_success():
 
 
 def test_busy_and_available_windows_have_only_two_statuses_and_busy_wins():
+    """Verify that busy and available windows have only two statuses and busy wins."""
     fsm = CalendarFSM()
     update = request()
     update["type"] = "BUSY_UPDATE"
@@ -966,6 +1002,7 @@ def test_busy_and_available_windows_have_only_two_statuses_and_busy_wins():
     ],
 )
 def test_invalid_availability_window_is_rejected_without_consuming_log(window):
+    """Verify that invalid availability window is rejected without consuming log."""
     fsm = CalendarFSM()
     update = request()
     update["type"] = "BUSY_UPDATE"
@@ -979,6 +1016,7 @@ def test_invalid_availability_window_is_rejected_without_consuming_log(window):
 
 
 def test_private_group_is_visible_only_to_organizer_and_attendees_in_sync():
+    """Verify that private group is visible only to organizer and attendees in sync."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -1001,6 +1039,7 @@ def test_private_group_is_visible_only_to_organizer_and_attendees_in_sync():
 
 
 def test_public_event_is_visible_to_other_users_in_sync():
+    """Verify that public event is visible to other users in sync."""
     fsm = CalendarFSM()
     event = request()
     event["payload"] = {
@@ -1014,6 +1053,7 @@ def test_public_event_is_visible_to_other_users_in_sync():
 
 
 def test_public_event_description_is_shared_but_owner_settings_are_redacted():
+    """Verify that public event description is shared but owner settings are redacted."""
     fsm = CalendarFSM()
     event = request()
     event["payload"] = {
@@ -1045,6 +1085,7 @@ def test_public_event_description_is_shared_but_owner_settings_are_redacted():
 
 
 def test_shared_editor_cannot_change_owner_only_event_settings():
+    """Verify that shared editor cannot change owner only event settings."""
     fsm = CalendarFSM()
     share = request()
     share["type"] = "SHARE_CALENDAR"
@@ -1097,6 +1138,7 @@ def test_shared_editor_cannot_change_owner_only_event_settings():
 
 
 def test_event_description_must_be_text():
+    """Verify that event description must be text."""
     fsm = CalendarFSM()
     event = request()
     event["payload"]["description"] = {"text": "not a string"}
@@ -1108,6 +1150,7 @@ def test_event_description_must_be_text():
 
 
 def test_sync_limits_are_capped_and_snapshot_can_be_omitted_from_pages():
+    """Verify that sync limits are capped and snapshot can be omitted from pages."""
     fsm = CalendarFSM()
     assert fsm.apply(request())["code"] == 200
 
@@ -1119,6 +1162,7 @@ def test_sync_limits_are_capped_and_snapshot_can_be_omitted_from_pages():
 
 
 def test_msg_id_deduplication_is_scoped_to_sender():
+    """Verify that msg id deduplication is scoped to sender."""
     fsm = CalendarFSM()
     shared_msg_id = "01J00000000000000000000081"
     alice = request(msg_id=shared_msg_id)
@@ -1142,6 +1186,7 @@ def test_msg_id_deduplication_is_scoped_to_sender():
 
 
 def test_reanchor_applies_a_counter_and_clears_stale_counters():
+    """Verify that reanchor applies a counter and clears stale counters."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -1183,6 +1228,7 @@ def test_reanchor_applies_a_counter_and_clears_stale_counters():
 
 
 def test_decline_counter_removes_only_the_selected_proposal():
+    """Verify that decline counter removes only the selected proposal."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -1218,6 +1264,7 @@ def test_decline_counter_removes_only_the_selected_proposal():
 
 
 def test_editing_event_clears_old_counters():
+    """Verify that editing event clears old counters."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -1244,6 +1291,7 @@ def test_editing_event_clears_old_counters():
 
 
 def test_evaluate_expires_proposals_with_valid_system_time():
+    """Verify that evaluate expires proposals with valid system time."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -1282,6 +1330,7 @@ def test_evaluate_expires_proposals_with_valid_system_time():
     ],
 )
 def test_evaluate_rejects_non_system_or_invalid_time(sender, payload, expected_reason):
+    """Verify that evaluate rejects non system or invalid time."""
     fsm = CalendarFSM()
     evaluation = request(
         msg_id="01J00000000000000000000091",
@@ -1310,6 +1359,7 @@ def test_evaluate_rejects_non_system_or_invalid_time(sender, payload, expected_r
     ],
 )
 def test_invalid_event_visibility_or_time_window_is_rejected(payload):
+    """Verify that invalid event visibility or time window is rejected."""
     fsm = CalendarFSM()
     event = request()
     event["payload"] = payload
@@ -1322,6 +1372,7 @@ def test_invalid_event_visibility_or_time_window_is_rejected(payload):
 
 
 def test_decline_rejects_group_and_stops_counting_it_as_busy():
+    """Verify that decline rejects group and stops counting it as busy."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {
@@ -1350,6 +1401,7 @@ def test_decline_rejects_group_and_stops_counting_it_as_busy():
 
 
 def test_attendee_cannot_accept_when_they_have_a_busy_window():
+    """Verify that attendee cannot accept when they have a busy window."""
     fsm = CalendarFSM()
     busy = request(sender="bob")
     busy["type"] = "BUSY_UPDATE"
@@ -1392,6 +1444,7 @@ def test_attendee_cannot_accept_when_they_have_a_busy_window():
 
 
 def test_event_update_reopens_group_and_resets_previous_acceptances():
+    """Verify that event update reopens group and resets previous acceptances."""
     fsm = CalendarFSM()
     proposal = request()
     proposal["payload"] = {

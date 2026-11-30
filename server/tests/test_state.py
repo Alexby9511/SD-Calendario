@@ -1,7 +1,9 @@
+"""Tests state behavior and its edge cases."""
 from server.ray_app.state import CalendarState
 
 
 def command(**overrides):
+    """Build a state-machine command with the required envelope fields."""
     data = {
         "deployment_id": "dep1",
         "group_id": "team",
@@ -20,6 +22,7 @@ def command(**overrides):
 
 
 def test_malformed_commands_are_rejected_without_raising():
+    """Verify that malformed commands are rejected without raising."""
     state = CalendarState()
 
     result = state.apply(command(sequence=float("inf")))
@@ -30,6 +33,7 @@ def test_malformed_commands_are_rejected_without_raising():
 
 
 def test_the_state_machine_keeps_working_after_a_rejected_command():
+    """Verify that the state machine keeps working after a rejected command."""
     state = CalendarState()
     state.apply(command(sequence=float("inf")))
 
@@ -40,9 +44,11 @@ def test_the_state_machine_keeps_working_after_a_rejected_command():
 
 
 def test_the_adapter_never_propagates_unexpected_exceptions(monkeypatch):
+    """Verify that the adapter never propagates unexpected exceptions."""
     state = CalendarState()
 
     def boom(_command):
+        """Raise an unexpected exception to test adapter error handling."""
         raise RuntimeError("boom")
 
     monkeypatch.setattr(state.fsm, "apply", boom)

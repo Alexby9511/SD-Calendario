@@ -1,3 +1,4 @@
+"""Persists pending client commands and reconciles them with server synchronization responses."""
 import json
 import sqlite3
 from typing import Any, Callable, Dict, Iterable, List, Optional
@@ -11,6 +12,7 @@ class Outbox:
     """Durable command outbox and sync inbox for an offline-first client."""
 
     def __init__(self, path: str = "outbox.db") -> None:
+        """Initialize the instance and its required state."""
         self.connection = sqlite3.connect(path)
         self.connection.execute(
             """
@@ -46,6 +48,7 @@ class Outbox:
         self.connection.commit()
 
     def enqueue(self, command: Dict[str, Any]) -> None:
+        """Persist a command for later delivery to the server."""
         self._validate_command(command)
         encoded = self._encode(command)
         row = self.connection.execute(
@@ -70,6 +73,7 @@ class Outbox:
         self.connection.commit()
 
     def pending(self) -> List[Dict[str, Any]]:
+        """Return commands that are waiting to be delivered."""
         rows = self.connection.execute(
             "SELECT msg_id, uid, sequence, payload, attempts "
             "FROM outbox WHERE state='PENDING' ORDER BY rowid"
@@ -114,6 +118,7 @@ class Outbox:
         return sent
 
     def mark_attempt(self, msg_id: str) -> None:
+        """Record an attempt to deliver the specified command."""
         cursor = self.connection.execute(
             "UPDATE outbox SET attempts=attempts+1 "
             "WHERE msg_id=? AND state='PENDING'",
@@ -124,6 +129,7 @@ class Outbox:
         self.connection.commit()
 
     def mark_sent(self, msg_id: str) -> None:
+        """Mark a command as successfully delivered."""
         cursor = self.connection.execute(
             "UPDATE outbox SET state='SENT' "
             "WHERE msg_id=? AND state='PENDING'",
@@ -134,6 +140,7 @@ class Outbox:
         self.connection.commit()
 
     def mark_conflict(self, msg_id: str, response: Dict[str, Any]) -> None:
+        """Keep the command pending and record its conflict for reconciliation."""
         cursor = self.connection.execute(
             "UPDATE outbox SET state='CONFLICT', last_error=? "
             "WHERE msg_id=? AND state='PENDING'",
@@ -147,6 +154,7 @@ class Outbox:
         self.connection.commit()
 
     def mark_rejected(self, msg_id: str, response: Dict[str, Any]) -> None:
+        """Move a permanently rejected command out of the pending queue."""
         cursor = self.connection.execute(
             "UPDATE outbox SET state='REJECTED', last_error=? "
             "WHERE msg_id=? AND state='PENDING'",
@@ -160,6 +168,7 @@ class Outbox:
         self.connection.commit()
 
     def conflicts(self) -> List[Dict[str, Any]]:
+        """Return events that overlap the requested time range."""
         rows = self.connection.execute(
             "SELECT msg_id, uid, sequence, payload, attempts, last_error "
             "FROM outbox WHERE state='CONFLICT' ORDER BY rowid"
@@ -177,6 +186,7 @@ class Outbox:
         ]
 
     def rejected(self) -> List[Dict[str, Any]]:
+        """Return commands that were permanently rejected."""
         rows = self.connection.execute(
             "SELECT msg_id, uid, sequence, payload, attempts, last_error "
             "FROM outbox WHERE state='REJECTED' ORDER BY rowid"
@@ -194,12 +204,14 @@ class Outbox:
         ]
 
     def cursor(self) -> int:
+        """Return the last reconciled server synchronization cursor."""
         row = self.connection.execute(
             "SELECT value FROM sync_state WHERE key='calendar'"
         ).fetchone()
         return int(row[0]) if row else 0
 
     def set_cursor(self, value: int) -> None:
+        """Persist the server synchronization cursor."""
         if value < self.cursor():
             raise ValueError("sync cursor cannot move backwards")
         self.connection.execute(
@@ -296,6 +308,7 @@ class Outbox:
         return target
 
     def synced_snapshot(self) -> Dict[str, Any]:
+        """Replace the local projection with the authorized server snapshot."""
         rows = self.connection.execute(
             "SELECT uid, event, attendance FROM remote_events ORDER BY uid"
         ).fetchall()
@@ -309,14 +322,17 @@ class Outbox:
         }
 
     def close(self) -> None:
+        """Close the resources owned by this instance."""
         self.connection.close()
 
     @staticmethod
     def _encode(value: Dict[str, Any]) -> str:
+        """Encode."""
         return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
     @staticmethod
     def _entry_index(entry: Dict[str, Any]) -> int:
+        """Extract the synchronization index from an outbox entry."""
         try:
             index = entry["index"]
         except (KeyError, TypeError) as exc:
@@ -327,6 +343,7 @@ class Outbox:
 
     @staticmethod
     def _validate_command(command: Dict[str, Any]) -> None:
+        """Validate command."""
         required = {
             "deployment_id",
             "group_id",
@@ -358,6 +375,7 @@ class OutboxDeliveryError(RuntimeError):
     """A server rejected a pending command; the caller must reconcile it."""
 
     def __init__(self, msg_id: str, response: Dict[str, Any]) -> None:
+        """Initialize the instance and its required state."""
         super().__init__(
             f"outbox command {msg_id} was not accepted: {response!r}"
         )

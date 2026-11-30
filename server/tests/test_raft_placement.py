@@ -1,3 +1,4 @@
+"""Tests raft placement behavior and its edge cases."""
 import pytest
 
 from server.ray_app.raft_placement import (
@@ -21,6 +22,7 @@ def node_info(
     head: bool = False,
     resources=None,
 ):
+    """Build Ray node metadata for replica placement tests."""
     node_resources = dict(resources or {})
     if head:
         node_resources["node:__internal_head__"] = 1.0
@@ -32,6 +34,7 @@ def node_info(
 
 
 def test_strict_placement_uses_one_distinct_node_per_replica():
+    """Verify that strict placement uses one distinct node per replica."""
     nodes = [
         node_info("head", head=True),
         node_info("worker-b"),
@@ -51,6 +54,7 @@ def test_strict_placement_uses_one_distinct_node_per_replica():
 
 
 def test_placement_prefers_workers_when_there_are_enough():
+    """Verify that placement prefers workers when there are enough."""
     nodes = [
         node_info("head", head=True),
         node_info("worker-b"),
@@ -66,6 +70,7 @@ def test_placement_prefers_workers_when_there_are_enough():
 
 
 def test_strict_placement_fails_without_enough_alive_nodes():
+    """Verify that strict placement fails without enough alive nodes."""
     nodes = [node_info("worker-a"), node_info("worker-b", alive=False)]
 
     with pytest.raises(PlacementError, match="requires 3 alive Ray nodes"):
@@ -75,21 +80,25 @@ def test_strict_placement_fails_without_enough_alive_nodes():
 
 
 def test_auto_placement_falls_back_when_nodes_are_insufficient():
+    """Verify that auto placement falls back when nodes are insufficient."""
     nodes = [node_info("worker-a")]
 
     assert plan_node_placement(["n0", "n1"], PLACEMENT_AUTO, nodes) == {}
 
 
 def test_off_placement_does_not_require_a_ray_cluster():
+    """Verify that off placement does not require a ray cluster."""
     assert plan_node_placement(["n0", "n1"], PLACEMENT_OFF) == {}
 
 
 def test_unknown_placement_mode_is_rejected():
+    """Verify that unknown placement mode is rejected."""
     with pytest.raises(ValueError, match="unknown placement mode"):
         plan_node_placement(["n0"], "elsewhere", [])
 
 
 def test_node_with_a_unique_resource_is_placed_by_resource():
+    """Verify that node with a unique resource is placed by resource."""
     nodes = [
         node_info("worker-a", resources={"sdcal-node-1": 1.0}),
         node_info("worker-b", resources={"sdcal-node-2": 1.0}),
@@ -107,6 +116,7 @@ def test_node_with_a_unique_resource_is_placed_by_resource():
 
 
 def test_replica_placement_stays_on_the_same_persistent_worker_after_restart():
+    """Verify that replica placement stays on the same persistent worker after restart."""
     before_restart = [
         node_info("ray-a", resources={"sdcal-node-2": 1.0}),
         node_info("ray-z", resources={"sdcal-node-1": 1.0}),
@@ -130,6 +140,7 @@ def test_replica_placement_stays_on_the_same_persistent_worker_after_restart():
 
 
 def test_existing_database_locations_override_new_ray_node_order():
+    """Verify that existing database locations override new ray node order."""
     nodes = [
         node_info("ray-a", resources={"sdcal-node-1": 1.0}),
         node_info("ray-z", resources={"sdcal-node-2": 1.0}),
@@ -152,6 +163,7 @@ def test_existing_database_locations_override_new_ray_node_order():
 
 
 def test_existing_database_on_an_unselected_worker_keeps_its_placement():
+    """Verify that existing database on an unselected worker keeps its placement."""
     nodes = [
         node_info("ray-a", resources={"sdcal-node-1": 1.0}),
         node_info("ray-b", resources={"sdcal-node-2": 1.0}),
@@ -172,6 +184,7 @@ def test_existing_database_on_an_unselected_worker_keeps_its_placement():
 
 
 def test_stable_worker_resources_excludes_the_head_and_sorts_names():
+    """Verify that stable worker resources excludes the head and sorts names."""
     nodes = [
         node_info("worker-b", resources={"sdcal-node-2": 1.0}),
         node_info("head", head=True, resources={"sdcal-node-head": 1.0}),
@@ -185,6 +198,7 @@ def test_stable_worker_resources_excludes_the_head_and_sorts_names():
 
 
 def test_shared_resource_falls_back_to_the_ray_node_id():
+    """Verify that shared resource falls back to the ray node id."""
     nodes = [
         node_info("worker-a", resources={"sdcal-node-1": 1.0}),
         node_info("worker-b", resources={"sdcal-node-1": 1.0}),
@@ -199,6 +213,7 @@ def test_shared_resource_falls_back_to_the_ray_node_id():
 
 
 def test_placement_target_alive_tracks_resources_and_node_ids():
+    """Verify that placement target alive tracks resources and node ids."""
     nodes = [
         node_info("worker-a", resources={"sdcal-node-1": 1.0}),
         node_info("worker-b", alive=False),
@@ -210,6 +225,7 @@ def test_placement_target_alive_tracks_resources_and_node_ids():
 
 
 def test_head_placement_key_prefers_the_head_resource():
+    """Verify that head placement key prefers the head resource."""
     nodes = [
         node_info("worker-a", resources={"sdcal-node-1": 1.0}),
         node_info("head", head=True, resources={"sdcal-node-head": 1.0}),
@@ -220,6 +236,7 @@ def test_head_placement_key_prefers_the_head_resource():
 
 
 def test_placement_keys_are_parsed_and_validated():
+    """Verify that placement keys are parsed and validated."""
     assert parse_placement_key("node:abc") == ("node", "abc")
     assert parse_placement_key("resource:sdcal-node-1") == (
         "resource",

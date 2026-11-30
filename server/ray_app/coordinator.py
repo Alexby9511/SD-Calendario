@@ -1,3 +1,4 @@
+"""Adapts calendar state-machine operations for local use and Ray actor execution."""
 from typing import Any, Dict, List, Optional
 
 from .fsm import CalendarFSM
@@ -12,6 +13,7 @@ class CoordinatorState:
     """Plain implementation used both locally and from the Ray actor."""
 
     def __init__(self) -> None:
+        """Initialize the instance and its required state."""
         self.fsm = CalendarFSM()
 
     def apply(self, command: Dict[str, Any]) -> Dict[str, Any]:
@@ -24,6 +26,7 @@ class CoordinatorState:
             return self._rejected(type(exc).__name__)
 
     def _rejected(self, reason: str) -> Dict[str, Any]:
+        """Build a standard rejected-command response without raising an exception."""
         return {
             "code": 422,
             "deduplicated": False,
@@ -32,9 +35,11 @@ class CoordinatorState:
         }
 
     def snapshot(self) -> Dict[str, Any]:
+        """Serialize the current state for durable snapshot storage."""
         return self.fsm.read_snapshot()
 
     def accounts_snapshot(self) -> Dict[str, Dict[str, str]]:
+        """Return the registered account credential records."""
         return self.fsm.accounts_snapshot()
 
     def availability(
@@ -44,9 +49,11 @@ class CoordinatorState:
         end: Optional[str] = None,
         viewer: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Return the requested users' busy windows for the time range."""
         return self.fsm.availability(users, start, end, viewer)
 
     def conflicts(self, user: str, start: str, end: str, exclude_uid: Optional[str] = None) -> Dict[str, Any]:
+        """Return events that overlap the requested time range."""
         return self.fsm.conflicts(user, start, end, exclude_uid)
 
     def sync(
@@ -56,14 +63,17 @@ class CoordinatorState:
         user_id: Optional[str] = None,
         include_snapshot: bool = True,
     ) -> Dict[str, Any]:
+        """Return synchronization data after the supplied cursor."""
         if user_id is not None:
             return self.fsm.sync_for(user_id, since, limit, include_snapshot)
         return self.fsm.sync(since, limit)
 
     def has_expired_events(self, now: str) -> bool:
+        """Report whether any calendar events have expired."""
         return self.fsm.has_expired_events(now)
 
     def status(self) -> Dict[str, Any]:
+        """Return the current service or replica status."""
         snapshot = self.fsm.read_snapshot()
         return {
             "service": "sd-calendario",

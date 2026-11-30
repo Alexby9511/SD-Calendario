@@ -1,11 +1,4 @@
-"""Recreates dead Raft replicas so the cluster heals itself.
-
-The supervisor is a detached Ray actor: it keeps running when an API process
-dies. A recreated replica reloads its term, vote, log and snapshot from its
-own SQLite database and rejoins the cluster as a follower. If strict node
-placement is configured, recreation keeps the actor on the same Ray node and
-waits when that node is unavailable.
-"""
+"""Recreates dead Raft replicas so the cluster heals itself."""
 
 import threading
 import time
@@ -58,6 +51,7 @@ class _SupervisorReplica:
         strict_placement: bool = False,
         unhealthy_threshold: int = DEFAULT_UNHEALTHY_THRESHOLD,
     ) -> None:
+        """Initialize the instance and its required state."""
         if (
             not isinstance(unhealthy_threshold, int)
             or isinstance(unhealthy_threshold, bool)
@@ -92,11 +86,7 @@ class _SupervisorReplica:
         return ray.get_runtime_context().get_node_id()
 
     def run(self) -> None:
-        """Start the supervision loop in a daemon thread and return.
-
-        A blocking actor method would make the supervisor unreachable for
-        inspection and would prevent a second caller from attaching to it.
-        """
+        """Start the supervision loop in a daemon thread and return."""
         if self._started:
             return
         self._started = True
@@ -104,6 +94,7 @@ class _SupervisorReplica:
         self._thread.start()
 
     def _loop(self) -> None:
+        """Monitor replicas and recreate actors that fail health checks."""
         while True:
             try:
                 self.check()
@@ -127,6 +118,7 @@ class _SupervisorReplica:
         return recovered
 
     def _status(self, node_id: str) -> Optional[Dict[str, Any]]:
+        """Return the supervisor's health and replica placement state."""
         try:
             actor = ray.get_actor(
                 actor_name(node_id), namespace=self.namespace
@@ -174,6 +166,7 @@ class _SupervisorReplica:
         return dict(self._known_placements)
 
     def _terminate_unresponsive(self, node_id: str, actor: Any) -> bool:
+        """Terminate a replica actor that has stopped responding."""
         try:
             ray.kill(actor, no_restart=True)
         except Exception as exc:
@@ -195,15 +188,18 @@ class _SupervisorReplica:
         return False
 
     def _is_alive(self, node_id: str) -> bool:
+        """Check whether the specified actor is alive."""
         return self._status(node_id) is not None
 
     def _node_is_alive(self, node_id: str) -> bool:
+        """Check whether a replica's assigned Ray node is alive."""
         try:
             return placement_target_alive(node_id)
         except Exception:
             return False
 
     def _recreate(self, node_id: str) -> bool:
+        """Recreate a failed replica actor using its persisted placement."""
         if self.strict_placement and not self._known_placements.get(node_id):
             self.logger.warning(
                 "strict placement refused recreation without known placement "
@@ -252,6 +248,7 @@ class _SupervisorReplica:
         return True
 
     def _ticker_is_alive(self, node_id: str) -> bool:
+        """Check whether the replica ticker actor is alive."""
         try:
             ticker = ray.get_actor(
                 f"{self.ticker_prefix}{node_id}", namespace=self.namespace

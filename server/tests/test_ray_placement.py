@@ -1,3 +1,4 @@
+"""Tests ray placement behavior and its edge cases."""
 import time
 import uuid
 
@@ -25,6 +26,7 @@ WORKER_RESOURCES = {
 
 @pytest.fixture(scope="module")
 def multi_node_ray():
+    """Start a local Ray cluster with multiple nodes for placement tests."""
     if ray.is_initialized():
         pytest.skip("another Ray runtime is already initialized")
 
@@ -46,6 +48,7 @@ def multi_node_ray():
 
 
 def request_command():
+    """Build a request command for the test cluster."""
     token = "01J00000000000000000000101"
     return {
         "deployment_id": "dep1",
@@ -63,6 +66,7 @@ def request_command():
 
 
 def wait_until(predicate, timeout: float = 30.0) -> bool:
+    """Wait for until."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -83,6 +87,7 @@ def node_id_of(key: str, nodes=None) -> str:
 
 
 def start_supervised_cluster(namespace, tmp_path, node_ids):
+    """Start supervised cluster."""
     db_paths = {
         node_id: str(tmp_path / f"{node_id}.db") for node_id in node_ids
     }
@@ -112,6 +117,7 @@ def start_supervised_cluster(namespace, tmp_path, node_ids):
 
 
 def stop_cluster(namespace, node_ids, actors, supervisor):
+    """Stop cluster."""
     stop_supervisor(supervisor)
     for node_id in node_ids:
         try:
@@ -127,6 +133,7 @@ def stop_cluster(namespace, node_ids, actors, supervisor):
 def test_replicas_use_distinct_nodes_and_recreation_keeps_affinity(
     multi_node_ray, tmp_path
 ):
+    """Verify that replicas use distinct nodes and recreation keeps affinity."""
     namespace = f"sdcal-test-{uuid.uuid4().hex}"
     node_ids = [f"n{index}" for index in range(5)]
     actors, supervisor, tickers, assignments = start_supervised_cluster(
@@ -157,6 +164,7 @@ def test_replicas_use_distinct_nodes_and_recreation_keeps_affinity(
         ray.kill(tickers["n1"])
 
         def ticker_recovered_on_same_node():
+            """Check that the recovered ticker remains on its assigned node."""
             try:
                 ticker = ray.get_actor(
                     f"{DEFAULT_TICKER_PREFIX}n1", namespace=namespace
@@ -183,6 +191,7 @@ def test_replicas_use_distinct_nodes_and_recreation_keeps_affinity(
         ray.kill(actors[victim])
 
         def recreated_on_same_node():
+            """Check that a recreated replica remains on its assigned node."""
             status = raft.statuses().get(victim)
             return status is not None and status["ray_node_id"] == target_node
 
@@ -197,6 +206,7 @@ def test_replicas_use_distinct_nodes_and_recreation_keeps_affinity(
 def test_replica_follows_its_node_when_the_node_rejoins(
     multi_node_ray, tmp_path
 ):
+    """Verify that replica follows its node when the node rejoins."""
     namespace = f"sdcal-test-{uuid.uuid4().hex}"
     node_ids = [f"n{index}" for index in range(5)]
     actors, supervisor, tickers, assignments = start_supervised_cluster(
@@ -232,6 +242,7 @@ def test_replica_follows_its_node_when_the_node_rejoins(
         assert new_node != old_node
 
         def replica_recovered():
+            """Wait until the replica is recovered after its node rejoins."""
             status = raft.statuses().get(victim)
             return (
                 status is not None

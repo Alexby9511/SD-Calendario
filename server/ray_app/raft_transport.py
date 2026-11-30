@@ -1,9 +1,4 @@
-"""Ray transport for Raft RPCs.
-
-The consensus core only knows ``send(source, target, message)``. This module
-maps that call onto named Ray actors so replicas can live in different
-processes or nodes without changing the algorithm.
-"""
+"""Ray transport for Raft RPCs."""
 
 import time
 from typing import Any, Dict
@@ -29,13 +24,7 @@ def actor_name(node_id: str, prefix: str = DEFAULT_ACTOR_PREFIX) -> str:
 
 
 class RayTransport:
-    """Synchronous Raft transport backed by named Ray actors.
-
-    A peer that keeps failing is skipped for a short cooldown. Without it a
-    single dead replica would delay every heartbeat round until the RPC
-    timeout expired, which is longer than the election timeout and would
-    trigger spurious elections.
-    """
+    """Synchronous Raft transport backed by named Ray actors."""
 
     def __init__(
         self,
@@ -45,6 +34,7 @@ class RayTransport:
         failure_threshold: int = DEFAULT_FAILURE_THRESHOLD,
         failure_cooldown: float = DEFAULT_FAILURE_COOLDOWN,
     ) -> None:
+        """Initialize the instance and its required state."""
         if ray is None:
             raise RuntimeError("raft: ray is not installed")
         self.namespace = namespace
@@ -99,12 +89,14 @@ class RayTransport:
 
     @staticmethod
     def _actor_identity(actor: Any) -> str:
+        """Identify the Ray actor instance currently registered for a peer."""
         actor_id = getattr(actor, "_actor_id", None)
         if actor_id is not None:
             return str(actor_id)
         return repr(actor)
 
     def _register_failure(self, target: str, now: float) -> None:
+        """Register failure."""
         failures = self._failures.get(target, 0) + 1
         if failures >= self.failure_threshold:
             self._blocked_until[target] = now + self.failure_cooldown

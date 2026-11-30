@@ -1,9 +1,4 @@
-"""Single-node Raft state machine: pre-vote, elections and heartbeats.
-
-The node is transport- and clock-agnostic so the consensus core can be tested
-without Ray. It is intentionally single-threaded: the Ray wrapper must serialize
-calls (or guard them with a lock) before adding a background timer thread.
-"""
+"""Single-node Raft state machine: pre-vote, elections and heartbeats."""
 
 import random
 from enum import Enum
@@ -52,16 +47,13 @@ class NotLeaderError(Exception):
     """Raised when a client command is sent to a non-leader replica."""
 
     def __init__(self, leader_id: Optional[str] = None) -> None:
+        """Initialize the node with its peers, transport, state machine, and timers."""
         self.leader_id = leader_id
         super().__init__("raft: not the leader")
 
 
 class RaftNode:
-    """Raft replica with elections, replication, commit, apply and snapshots.
-
-    State is in memory unless ``storage`` is provided, in which case the term,
-    vote, log and snapshot survive restarts.
-    """
+    """Raft replica with elections, replication, commit, apply and snapshots."""
 
     def __init__(
         self,
@@ -78,6 +70,7 @@ class RaftNode:
         snapshot_restorer: Optional[Callable[[bytes], None]] = None,
         snapshot_threshold: int = DEFAULT_SNAPSHOT_THRESHOLD,
     ) -> None:
+        """Initialize the instance and its required state."""
         if (
             not isinstance(snapshot_threshold, int)
             or isinstance(snapshot_threshold, bool)
@@ -129,6 +122,7 @@ class RaftNode:
             self._restore_stored_snapshot()
 
     def _restore_stored_snapshot(self) -> None:
+        """Restore stored snapshot."""
         snapshot = self.storage.load_snapshot() if self.storage is not None else None
         if snapshot is None:
             return
@@ -161,12 +155,7 @@ class RaftNode:
             self.start_election()
 
     def start_election(self) -> None:
-        """Run a pre-vote round and start a real election after a quorum.
-
-        The current term and vote are left untouched during the pre-vote. A
-        partitioned or restarted replica therefore cannot force a healthy
-        leader to step down merely by reconnecting.
-        """
+        """Run a pre-vote round and start a real election after a quorum."""
         if self.role is Role.LEADER:
             return
         if self._leader_lease_active():
@@ -234,17 +223,13 @@ class RaftNode:
             self._become_leader()
 
     def propose(self, command: Dict[str, Any]) -> Any:
-        """Append a client command and return its result once committed.
-
-        Returns ``None`` when the command could not be committed in this round
-        (for example, without quorum). The entry stays in the log and a later
-        heartbeat can commit it.
-        """
+        """Append a client command and return its result once committed."""
         if command == _INTERNAL_NOOP:
             raise ValueError("raft: internal no-op cannot be proposed by a client")
         return self._append_and_replicate(command)
 
     def _append_and_replicate(self, command: Dict[str, Any]) -> Any:
+        """Append and replicate."""
         if self.role is not Role.LEADER:
             raise NotLeaderError(self.leader_id)
         entry = LogEntry(
@@ -277,11 +262,7 @@ class RaftNode:
         return None
 
     def take_snapshot(self) -> bool:
-        """Compact the applied prefix and persist a state-machine snapshot.
-
-        Returns ``False`` when there is nothing new to compact. The snapshot
-        provider must return ``bytes``; the format belongs to the state machine.
-        """
+        """Compact the applied prefix and persist a state-machine snapshot."""
         if self._snapshot_provider is None:
             raise RuntimeError("raft: snapshot provider is not configured")
         index = self.last_applied
@@ -319,13 +300,7 @@ class RaftNode:
         raise TypeError(f"raft: unsupported message {type(message).__name__}")
 
     def handle_pre_vote(self, message: PreVote) -> PreVoteResponse:
-        """Answer whether this replica would vote in the prospective term.
-
-        Handling a pre-vote never changes the current term or the recorded
-        vote. A voter that has heard from the current leader during the
-        baseline election timeout also refuses the pre-vote, so a recovering
-        replica cannot disrupt a healthy leader.
-        """
+        """Answer whether this replica would vote in the prospective term."""
         if message.prospective_term <= self.current_term:
             return PreVoteResponse(self.current_term, False)
         if self.role is Role.LEADER or self._leader_lease_active():
@@ -357,6 +332,7 @@ class RaftNode:
             self._pre_votes.add(peer)
 
     def handle_request_vote(self, message: RequestVote) -> RequestVoteResponse:
+        """Process a Raft vote request and return the vote response."""
         if message.term < self.current_term:
             return RequestVoteResponse(self.current_term, False)
         if message.term > self.current_term:
@@ -380,6 +356,7 @@ class RaftNode:
     def handle_request_vote_response(
         self, peer: str, response: RequestVoteResponse
     ) -> None:
+        """Process a peer response to the current vote request."""
         if response.term > self.current_term:
             self._become_follower(response.term)
             return
@@ -392,6 +369,7 @@ class RaftNode:
             self._become_leader()
 
     def handle_append_entries(self, message: AppendEntries) -> AppendEntriesResponse:
+        """Process a leader log replication request or heartbeat."""
         if message.term < self.current_term:
             return AppendEntriesResponse(self.current_term, False)
         if message.term > self.current_term:
@@ -460,6 +438,7 @@ class RaftNode:
     def handle_append_entries_response(
         self, peer: str, response: AppendEntriesResponse
     ) -> None:
+        """Update replication progress from a follower response."""
         if response.term > self.current_term:
             self._become_follower(response.term)
             return
@@ -477,6 +456,7 @@ class RaftNode:
     def handle_install_snapshot(
         self, message: InstallSnapshot
     ) -> InstallSnapshotResponse:
+        """Process a snapshot sent by the current leader."""
         if message.term < self.current_term:
             return InstallSnapshotResponse(self.current_term, False)
         if message.term > self.current_term:
@@ -522,6 +502,7 @@ class RaftNode:
         self._replicate_all()
 
     def _replicate_all(self) -> None:
+        """Replicate all."""
         for peer in self.peers:
             self._replicate(peer)
             if self.role is not Role.LEADER:
@@ -597,6 +578,7 @@ class RaftNode:
         return True
 
     def _advance_commit(self) -> None:
+        """Advance commit."""
         if self.role is not Role.LEADER:
             return
         for index in range(self.log.last_index, self.commit_index, -1):
@@ -611,6 +593,7 @@ class RaftNode:
         self._apply_committed()
 
     def _apply_committed(self) -> None:
+        """Apply committed."""
         while self.last_applied < self.commit_index:
             index = self.last_applied + 1
             entry = self.log.entry(index)
@@ -646,6 +629,7 @@ class RaftNode:
         }
 
     def _become_follower(self, term: int) -> None:
+        """Transition this node to follower state for the supplied term and leader."""
         previous_role = self.role
         previous_term = self.current_term
         if term > self.current_term:
@@ -682,6 +666,7 @@ class RaftNode:
             )
 
     def _become_leader(self) -> None:
+        """Transition this node to leader state and initialize peer replication progress."""
         self.role = Role.LEADER
         self.leader_id = self.node_id
         self._last_leader_contact = self.clock.now()
@@ -701,6 +686,7 @@ class RaftNode:
         self.send_heartbeats()
 
     def _persist_meta(self) -> None:
+        """Persist the current term and voting state."""
         if self.storage is not None:
             self.storage.save_meta(
                 self.current_term,
@@ -715,6 +701,7 @@ class RaftNode:
         replace: bool = False,
         truncate_from: Optional[int] = None,
     ) -> None:
+        """Persist the current Raft log or its changed suffix."""
         if self.storage is not None:
             self.storage.save_log(
                 self.log.entries if entries is None else entries,
@@ -723,15 +710,18 @@ class RaftNode:
             )
 
     def _persist_snapshot(self, index: int, term: int, data: bytes) -> None:
+        """Persist the current state-machine snapshot."""
         if self.storage is not None:
             self.storage.save_snapshot(index, term, data)
 
     def _restore_snapshot(self, data: bytes) -> None:
+        """Restore snapshot."""
         if self._snapshot_restorer is None:
             raise RuntimeError("raft: snapshot restorer is not configured")
         self._snapshot_restorer(data)
 
     def _reset_election_deadline(self) -> None:
+        """Reset election deadline."""
         low, high = self._election_timeout
         self._election_deadline = self.clock.now() + self._random.uniform(low, high)
 
@@ -743,9 +733,11 @@ class RaftNode:
         return elapsed < self._minimum_election_timeout
 
     def _reset_heartbeat_deadline(self) -> None:
+        """Reset heartbeat deadline."""
         self._heartbeat_deadline = self.clock.now() + self._heartbeat_interval
 
     def _first_index_of_term(self, index: int) -> int:
+        """Find the first retained log index belonging to the specified term."""
         term = self.log.term_at(index)
         first = index
         while (

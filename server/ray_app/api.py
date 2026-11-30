@@ -1,3 +1,4 @@
+"""Defines authenticated calendar API routes and adapts requests to the local or Raft coordinator."""
 from typing import Any, Dict, Optional, Set
 
 try:
@@ -43,20 +44,18 @@ def set_cluster(cluster: Optional[RaftCluster]) -> None:
 
 
 def reset_coordinator() -> None:
-    """Drop the cached coordinator handle after the Ray head restarts.
-
-    The actor is not detached, so it dies with the old head job. Keeping the
-    handle would send every coordinator request to a dead actor.
-    """
+    """Drop the cached coordinator handle after the Ray head restarts."""
     global coordinator_actor
     coordinator_actor = None
 
 
 def get_cluster() -> Optional[RaftCluster]:
+    """Return the active Raft cluster, if one is configured."""
     return raft_cluster
 
 
 def get_coordinator():
+    """Return the local coordinator or its named Ray actor."""
     global coordinator_actor
     if ray is not None and ray.is_initialized():
         if coordinator_actor is None:
@@ -68,6 +67,7 @@ def get_coordinator():
 
 
 def call_coordinator(method: str, *args):
+    """Call coordinator."""
     coordinator = get_coordinator()
     if ray is not None and isinstance(coordinator, ray.actor.ActorHandle):
         return getattr(coordinator, method).remote(*args)
@@ -75,12 +75,14 @@ def call_coordinator(method: str, *args):
 
 
 def resolve(result: Any) -> Any:
+    """Resolve."""
     if ray is not None and isinstance(result, ray.ObjectRef):
         result = ray.get(result)
     return result
 
 
 def authenticated_user(authorization: Optional[str] = Header(default=None)) -> str:
+    """Authenticate the bearer token from the request authorization header."""
     if not authorization:
         raise HTTPException(status_code=401, detail={"reason": "authentication_required"})
     scheme, separator, token = authorization.partition(" ")
@@ -130,6 +132,7 @@ def authenticated_user(authorization: Optional[str] = Header(default=None)) -> s
 def _can_view_event(
     event: Dict[str, Any], user_id: str, calendar_shares: Dict[str, Any]
 ) -> bool:
+    """Check whether the user may view the event under its sharing rules."""
     if event.get("visibility", "private") == "public" or (
         event.get("organizer") == user_id
         or user_id in event.get("participants", [])
@@ -145,6 +148,7 @@ def _can_view_event(
 
 
 def _visible_snapshot(snapshot: Dict[str, Any], user_id: str) -> Dict[str, Any]:
+    """Filter and redact a calendar snapshot for the requesting user."""
     calendar_shares = snapshot.get("calendar_shares", {})
     return {
         "events": {
@@ -157,6 +161,7 @@ def _visible_snapshot(snapshot: Dict[str, Any], user_id: str) -> Dict[str, Any]:
 
 
 def _query_timeout(exc: Exception) -> HTTPException:
+    """Convert a query timeout into the API's service-unavailable response."""
     return HTTPException(
         status_code=503, detail={"reason": "query_timeout"}
     )
@@ -168,6 +173,7 @@ def _unavailable(exc: Exception) -> HTTPException:
 
 
 def _enforce_auth_rate_limit(request, route: str) -> None:
+    """Reject authentication requests that exceed the client rate limit."""
     host = request.client.host if request.client is not None else "unknown"
     if auth_limiter.allow(f"{route}:{host}"):
         return
@@ -182,6 +188,7 @@ app = FastAPI(title="SD Calendario sobre Ray") if FastAPI is not None else None
 
 
 def _account_snapshot() -> Dict[str, Any]:
+    """Return the current account records from the active coordinator."""
     cluster = get_cluster()
     try:
         if cluster is not None:
@@ -196,6 +203,7 @@ def _account_snapshot() -> Dict[str, Any]:
 
 
 def _registered_user_ids() -> Set[str]:
+    """Collect user IDs registered in account state or token configuration."""
     user_ids = set(_account_snapshot())
     try:
         user_ids.update(TokenRegistry.from_environment().user_ids)
@@ -212,6 +220,7 @@ def _registered_user_ids() -> Set[str]:
 if app is not None:
     @app.post("/v1/auth/register", status_code=201)
     def register_account(credentials: Dict[str, Any], request: Request):
+        """Register account."""
         _enforce_auth_rate_limit(request, "register")
         try:
             signer = TokenSigner.from_environment()
@@ -264,6 +273,7 @@ if app is not None:
 
     @app.post("/v1/auth/login")
     def login(credentials: Dict[str, Any], request: Request):
+        """Validate account credentials and issue an access token."""
         _enforce_auth_rate_limit(request, "login")
         try:
             signer = TokenSigner.from_environment()
@@ -294,6 +304,7 @@ if app is not None:
 
     @app.get("/v1/auth/me")
     def current_account(user_id: str = Depends(authenticated_user)):
+        """Return the identity of the authenticated account."""
         return {"user_id": user_id}
 
     @app.post("/v1/users/validate")
@@ -301,6 +312,7 @@ if app is not None:
         body: Dict[str, Any],
         user_id: str = Depends(authenticated_user),
     ):
+        """Validate user."""
         del user_id
         try:
             candidate = normalize_user_id(body.get("user_id"))
@@ -314,6 +326,7 @@ if app is not None:
         command: Dict[str, Any],
         user_id: str = Depends(authenticated_user),
     ):
+        """Apply command."""
         if "internal_type" in command or command.get("type") == "EVALUATE":
             raise HTTPException(
                 status_code=422, detail={"reason": "unsupported_command"}
@@ -405,6 +418,7 @@ if app is not None:
 
     @app.get("/v1/status")
     def status(user_id: str = Depends(authenticated_user)):
+        """Return the current service or replica status."""
         del user_id
         cluster = get_cluster()
         if cluster is not None:
@@ -413,6 +427,7 @@ if app is not None:
 
     @app.get("/ready")
     def ready():
+        """Report readiness only when authentication and the configured cluster are healthy."""
         try:
             TokenSigner.from_environment()
         except AuthenticationNotConfigured as exc:
@@ -443,6 +458,7 @@ if app is not None:
 
     @app.get("/v1/kv/{key}")
     def kv(key: str, user_id: str = Depends(authenticated_user)):
+        """Return the user's visible snapshot or the requested event."""
         cluster = get_cluster()
         try:
             snapshot = (
@@ -469,6 +485,7 @@ if app is not None:
         end: Optional[str] = None,
         user_id: str = Depends(authenticated_user),
     ):
+        """Return the requested users' busy windows for the time range."""
         selected = [user for user in users.split(",") if user] if users else [user_id]
         cluster = get_cluster()
         try:
@@ -494,6 +511,7 @@ if app is not None:
         exclude_uid: Optional[str] = None,
         user_id: str = Depends(authenticated_user),
     ):
+        """Return events that overlap the requested time range."""
         if user != user_id:
             raise HTTPException(
                 status_code=403, detail={"reason": "conflicts_are_self_only"}
@@ -521,6 +539,7 @@ if app is not None:
         include_snapshot: bool = True,
         user_id: str = Depends(authenticated_user),
     ):
+        """Return synchronization data after the supplied cursor."""
         cluster = get_cluster()
         try:
             if cluster is not None:
@@ -539,4 +558,5 @@ if app is not None:
 
     @app.get("/health")
     def health():
+        """Return the API liveness response."""
         return {"status": "ok"}

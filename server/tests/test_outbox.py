@@ -1,9 +1,11 @@
+"""Tests outbox behavior and its edge cases."""
 import pytest
 
 from client.outbox import Outbox, OutboxDeliveryError
 
 
 def command(msg_id="01J00000000000000000000000"):
+    """Build a client command with the required protocol fields."""
     return {
         "deployment_id": "dep1",
         "group_id": "team",
@@ -20,11 +22,13 @@ def command(msg_id="01J00000000000000000000000"):
 
 
 def test_outbox_retries_same_complete_command_after_a_disconnect(tmp_path):
+    """Verify that outbox retries same complete command after a disconnect."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     pending = command()
     outbox.enqueue(pending)
 
     def disconnected(_command):
+        """Simulate a server connection failure during command delivery."""
         raise TimeoutError("server unavailable")
 
     with pytest.raises(TimeoutError, match="server unavailable"):
@@ -48,6 +52,7 @@ def test_outbox_retries_same_complete_command_after_a_disconnect(tmp_path):
 
 
 def test_outbox_rejects_reuse_of_a_msg_id_for_different_content(tmp_path):
+    """Verify that outbox rejects reuse of a msg id for different content."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     outbox.enqueue(command())
 
@@ -59,6 +64,7 @@ def test_outbox_rejects_reuse_of_a_msg_id_for_different_content(tmp_path):
 
 
 def test_conflicting_command_is_kept_for_explicit_reconciliation(tmp_path):
+    """Verify that conflicting command is kept for explicit reconciliation."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     pending = command()
     outbox.enqueue(pending)
@@ -80,6 +86,7 @@ def test_conflicting_command_is_kept_for_explicit_reconciliation(tmp_path):
 
 
 def test_reconcile_persists_entries_and_advances_over_filtered_records(tmp_path):
+    """Verify that reconcile persists entries and advances over filtered records."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     first = {"index": 2, "command": {"type": "REQUEST"}}
     second = {"index": 3, "command": {"type": "REPLY"}}
@@ -91,6 +98,7 @@ def test_reconcile_persists_entries_and_advances_over_filtered_records(tmp_path)
 
 
 def test_reconcile_is_idempotent_for_a_replayed_page(tmp_path):
+    """Verify that reconcile is idempotent for a replayed page."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     entry = {"index": 1, "command": {"type": "REQUEST"}}
 
@@ -100,6 +108,7 @@ def test_reconcile_is_idempotent_for_a_replayed_page(tmp_path):
 
 
 def test_reconcile_rolls_back_entry_when_cursor_is_invalid(tmp_path):
+    """Verify that reconcile rolls back entry when cursor is invalid."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     entry = {"index": 2, "command": {"type": "REQUEST"}}
 
@@ -116,6 +125,7 @@ def test_reconcile_rolls_back_entry_when_cursor_is_invalid(tmp_path):
 
 
 def test_reconcile_replaces_local_projection_with_authorized_snapshot(tmp_path):
+    """Verify that reconcile replaces local projection with authorized snapshot."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     private = {
         "uid": "alice:event-1",
@@ -156,6 +166,7 @@ def test_reconcile_replaces_local_projection_with_authorized_snapshot(tmp_path):
 
 
 def test_reconcile_rejects_noncontiguous_entries_without_server_cursor(tmp_path):
+    """Verify that reconcile rejects noncontiguous entries without server cursor."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     with pytest.raises(ValueError, match="not contiguous"):
         outbox.reconcile([{"index": 2}])
@@ -163,6 +174,7 @@ def test_reconcile_rejects_noncontiguous_entries_without_server_cursor(tmp_path)
 
 
 def test_permanently_rejected_command_is_parked_and_later_commands_continue(tmp_path):
+    """Verify that permanently rejected command is parked and later commands continue."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     rejected = command("01J00000000000000000000011")
     later = command("01J00000000000000000000012")
@@ -172,6 +184,7 @@ def test_permanently_rejected_command_is_parked_and_later_commands_continue(tmp_
     response = {"code": 422, "result": {"reason": "invalid_event"}}
 
     def send(current):
+        """Deliver the message to the target and return its response."""
         if current["msg_id"] == rejected["msg_id"]:
             return response
         return {"code": 200, "deduplicated": False}
@@ -188,6 +201,7 @@ def test_permanently_rejected_command_is_parked_and_later_commands_continue(tmp_
 
 
 def test_retryable_status_keeps_the_command_pending(tmp_path):
+    """Verify that retryable status keeps the command pending."""
     outbox = Outbox(str(tmp_path / "outbox.db"))
     pending = command()
     outbox.enqueue(pending)

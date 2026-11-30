@@ -1,3 +1,4 @@
+"""Provides canonical JSON serialization and ULID validation for the protocol."""
 import json
 from typing import Any
 
@@ -21,6 +22,7 @@ def canonical_bytes(value: Any) -> bytes:
 
 
 def _reject_float(value: Any) -> None:
+    """Reject float."""
     if isinstance(value, float):
         raise ValueError("protocol: floats are not allowed")
     if isinstance(value, dict):
@@ -34,6 +36,7 @@ def _reject_float(value: Any) -> None:
 
 
 def is_ulid(value: str) -> bool:
+    """Return whether ulid."""
     if not isinstance(value, str) or len(value) != 26:
         return False
     if value[0] > "7":

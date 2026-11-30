@@ -1,3 +1,4 @@
+"""Tests api raft behavior and its edge cases."""
 import json
 
 import pytest
@@ -11,12 +12,14 @@ class FakeCluster:
     """Stand-in for :class:`RaftCluster` without needing Ray."""
 
     def __init__(self, result=None, error=None):
+        """Initialize the instance and its required state."""
         self.result = result
         self.error = error
         self.proposed = []
         self.accounts = {}
 
     def propose(self, command):
+        """Propose a command to the Raft leader for replication and commit."""
         self.proposed.append(command)
         if self.error is not None:
             raise self.error
@@ -33,9 +36,11 @@ class FakeCluster:
         return self.result
 
     def accounts_snapshot(self):
+        """Return the registered account credential records."""
         return self.accounts
 
     def status(self):
+        """Return the current service or replica status."""
         return {
             "service": "sd-calendario",
             "middleware": "ray",
@@ -47,6 +52,7 @@ class FakeCluster:
         }
 
     def snapshot(self):
+        """Serialize the current state for durable snapshot storage."""
         if self.error is not None:
             raise self.error
         return {
@@ -79,6 +85,7 @@ class FakeCluster:
         }
 
     def availability(self, users=None, start=None, end=None, viewer=None):
+        """Return the requested users? busy windows for the time range."""
         if self.error is not None:
             raise self.error
         selected = users or ["alice"]
@@ -91,17 +98,20 @@ class FakeCluster:
         }
 
     def conflicts(self, user, start, end, exclude_uid=None):
+        """Return events that overlap the requested time range."""
         if self.error is not None:
             raise self.error
         return {"user": user, "conflicts": [], "as_of": 1}
 
     def sync(self, since=0, limit=100, user_id=None, include_snapshot=True):
+        """Return synchronization data after the supplied cursor."""
         if self.error is not None:
             raise self.error
         return {"entries": [], "next": since, "as_of": 1}
 
 
 def command(msg_id="01J00000000000000000000002"):
+    """Build a calendar command for the API request."""
     return {
         "deployment_id": "dep1",
         "group_id": "team",
@@ -119,6 +129,7 @@ def command(msg_id="01J00000000000000000000002"):
 
 @pytest.fixture
 def client(monkeypatch):
+    """Create a test client for the calendar API."""
     monkeypatch.setenv("SDCAL_AUTH_SECRET", "test-signing-secret-that-is-at-least-32-bytes")
     monkeypatch.setenv(
         "SDCAL_API_TOKENS",
@@ -130,11 +141,13 @@ def client(monkeypatch):
 
 
 def headers(user="alice"):
+    """Build authorization headers for an API request."""
     token = "a" * 40 if user == "alice" else "b" * 40
     return {"Authorization": f"Bearer {token}"}
 
 
 def test_command_is_forwarded_to_the_cluster(client):
+    """Verify that command is forwarded to the cluster."""
     cluster = FakeCluster(
         result={"code": 200, "deduplicated": False, "applied_index": 1, "result": {}}
     )
@@ -147,6 +160,7 @@ def test_command_is_forwarded_to_the_cluster(client):
 
 
 def test_registration_and_login_use_the_replicated_account_state(client):
+    """Verify that registration and login use the replicated account state."""
     cluster = FakeCluster()
     api.set_cluster(cluster)
 
@@ -167,6 +181,7 @@ def test_registration_and_login_use_the_replicated_account_state(client):
 
 
 def test_participant_validation_only_accepts_registered_users(client):
+    """Verify that participant validation only accepts registered users."""
     api.set_cluster(FakeCluster())
 
     registered = client.post(
@@ -183,6 +198,7 @@ def test_participant_validation_only_accepts_registered_users(client):
 
 
 def test_participant_validation_accepts_registered_account(client):
+    """Verify that participant validation accepts registered account."""
     cluster = FakeCluster()
     cluster.accounts["alvaro"] = {
         "password_salt": "a" * 32,
@@ -199,6 +215,7 @@ def test_participant_validation_accepts_registered_account(client):
 
 
 def test_group_command_rejects_unregistered_participants(client):
+    """Verify that group command rejects unregistered participants."""
     cluster = FakeCluster(
         result={"code": 200, "deduplicated": False, "applied_index": 1, "result": {}}
     )
@@ -217,6 +234,7 @@ def test_group_command_rejects_unregistered_participants(client):
 
 
 def test_command_without_leader_returns_503(client):
+    """Verify that command without leader returns 503."""
     api.set_cluster(FakeCluster(error=NoLeaderError("raft: no leader available")))
 
     response = client.post("/v1/commands", json=command(), headers=headers())
@@ -225,6 +243,7 @@ def test_command_without_leader_returns_503(client):
 
 
 def test_readiness_requires_a_leader_and_quorum(client):
+    """Verify that readiness requires a leader and quorum."""
     api.set_cluster(FakeCluster())
     assert client.get("/ready").status_code == 200
 
@@ -243,6 +262,7 @@ def test_readiness_requires_a_leader_and_quorum(client):
 
 
 def test_command_without_quorum_returns_503(client):
+    """Verify that command without quorum returns 503."""
     api.set_cluster(FakeCluster(result=None))
 
     response = client.post("/v1/commands", json=command(), headers=headers())
@@ -251,6 +271,7 @@ def test_command_without_quorum_returns_503(client):
 
 
 def test_domain_error_is_propagated(client):
+    """Verify that domain error is propagated."""
     api.set_cluster(
         FakeCluster(result={"code": 409, "deduplicated": False, "result": {}})
     )
@@ -260,6 +281,7 @@ def test_domain_error_is_propagated(client):
 
 
 def test_reads_are_served_by_the_cluster(client):
+    """Verify that reads are served by the cluster."""
     api.set_cluster(FakeCluster())
 
     status = client.get("/v1/status", headers=headers()).json()
@@ -288,6 +310,7 @@ def test_reads_are_served_by_the_cluster(client):
 
 
 def test_legacy_path_serves_without_cluster(client):
+    """Verify that legacy path serves without cluster."""
     response = client.post("/v1/commands", json=command(), headers=headers())
     assert response.status_code == 200
     assert client.get("/v1/status", headers=headers()).json()["middleware"] == "local"
@@ -301,6 +324,7 @@ def test_legacy_path_serves_without_cluster(client):
     ],
 )
 def test_calendar_query_timeouts_return_503(client, path):
+    """Verify that calendar query timeouts return 503."""
     api.set_cluster(FakeCluster(error=TimeoutError("query timed out")))
 
     response = client.get(path, headers=headers())
@@ -310,6 +334,7 @@ def test_calendar_query_timeouts_return_503(client, path):
 
 
 def test_ray_get_timeout_returns_503(client):
+    """Verify that ray get timeout returns 503."""
     if api.ray is None:
         pytest.skip("Ray is unavailable")
     timeout_type = getattr(api.ray.exceptions, "GetTimeoutError", None)
@@ -333,6 +358,7 @@ def test_ray_get_timeout_returns_503(client):
     ],
 )
 def test_reads_without_a_leader_return_503(client, path):
+    """Verify that reads without a leader return 503."""
     api.set_cluster(FakeCluster(error=NoLeaderError("raft: no leader available")))
 
     response = client.get(path, headers=headers())
@@ -342,6 +368,7 @@ def test_reads_without_a_leader_return_503(client, path):
 
 
 def test_sync_rejects_limits_over_one_thousand(client):
+    """Verify that sync rejects limits over one thousand."""
     response = client.get("/v1/sync?limit=1001", headers=headers())
 
     assert response.status_code == 422
@@ -349,6 +376,7 @@ def test_sync_rejects_limits_over_one_thousand(client):
 
 
 def test_cluster_status_exposes_leader_applied_index():
+    """Verify that cluster status exposes leader applied index."""
     from server.ray_app.raft_cluster import RaftCluster
 
     cluster = RaftCluster(["n0", "n1"])
@@ -363,6 +391,7 @@ def test_cluster_status_exposes_leader_applied_index():
 
 
 def test_cluster_sync_reads_one_page_without_snapshot_copy():
+    """Verify that cluster sync reads one page without snapshot copy."""
     from server.ray_app.raft_cluster import RaftCluster
 
     cluster = RaftCluster(["n0"])
@@ -378,6 +407,7 @@ def test_cluster_sync_reads_one_page_without_snapshot_copy():
 
 
 def test_call_leader_reports_a_dead_actor_as_no_leader():
+    """Verify that call leader reports a dead actor as no leader."""
     from server.ray_app.raft_cluster import RaftCluster
 
     cluster = RaftCluster(["n0"])
@@ -391,6 +421,7 @@ def test_call_leader_reports_a_dead_actor_as_no_leader():
 
 
 def test_propose_reports_a_dead_actor_as_no_leader():
+    """Verify that propose reports a dead actor as no leader."""
     from server.ray_app.raft_cluster import RaftCluster
 
     cluster = RaftCluster(["n0"])
@@ -404,6 +435,7 @@ def test_propose_reports_a_dead_actor_as_no_leader():
 
 
 def test_private_event_details_are_hidden_from_other_users(client):
+    """Verify that private event details are hidden from other users."""
     api.set_cluster(FakeCluster())
 
     hidden = client.get(
@@ -425,6 +457,7 @@ def test_private_event_details_are_hidden_from_other_users(client):
 
 
 def test_public_snapshot_shares_description_but_hides_owner_settings(client):
+    """Verify that public snapshot shares description but hides owner settings."""
     api.set_cluster(FakeCluster())
 
     public = client.get(
@@ -446,6 +479,7 @@ def test_public_snapshot_shares_description_but_hides_owner_settings(client):
 
 
 def test_snapshot_contains_only_private_events_the_user_can_see(client):
+    """Verify that snapshot contains only private events the user can see."""
     api.set_cluster(FakeCluster())
 
     response = client.get("/v1/kv/*", headers=headers("bob"))
@@ -456,6 +490,7 @@ def test_snapshot_contains_only_private_events_the_user_can_see(client):
 
 
 def test_snapshot_includes_events_from_a_shared_custom_calendar():
+    """Verify that snapshot includes events from a shared custom calendar."""
     shared_event = {
         "uid": "alice:custom-event",
         "organizer": "alice",
@@ -491,6 +526,7 @@ def test_snapshot_includes_events_from_a_shared_custom_calendar():
 
 
 def test_conflicts_cannot_be_queried_for_another_user(client):
+    """Verify that conflicts cannot be queried for another user."""
     api.set_cluster(FakeCluster())
 
     response = client.get(

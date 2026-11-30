@@ -1,3 +1,4 @@
+"""Tests raft replication behavior and its edge cases."""
 import random
 
 import pytest
@@ -10,15 +11,19 @@ from server.ray_app.state import CalendarState
 
 
 class Recorder:
+    """State-machine test double that records applied commands."""
     def __init__(self):
+        """Initialize the instance and its required state."""
         self.applied = []
 
     def apply(self, command):
+        """Apply a command and return its result."""
         self.applied.append(command)
         return {"ok": True, "value": command}
 
 
 def cluster(size: int = 5, seed: int = 7, apply_factory=None):
+    """Create a test Raft cluster and its replicas."""
     clock = FakeClock()
     network = InMemoryNetwork()
     nodes = {}
@@ -43,12 +48,14 @@ def cluster(size: int = 5, seed: int = 7, apply_factory=None):
 
 
 def elect_leader(clock, nodes, leader_id: str = "n0"):
+    """Elect leader."""
     clock.advance(1.0)
     nodes[leader_id].tick()
     assert nodes[leader_id].role is Role.LEADER
 
 
 def request_command(msg_id: str):
+    """Build a request command for the test cluster."""
     return {
         "deployment_id": "dep1",
         "group_id": "team",
@@ -65,6 +72,7 @@ def request_command(msg_id: str):
 
 
 def test_propose_commits_and_applies_with_majority():
+    """Verify that propose commits and applies with majority."""
     clock, _, nodes, machines = cluster()
     elect_leader(clock, nodes)
 
@@ -82,6 +90,7 @@ def test_propose_commits_and_applies_with_majority():
 
 
 def test_propose_without_quorum_does_not_commit():
+    """Verify that propose without quorum does not commit."""
     clock, network, nodes, machines = cluster()
     elect_leader(clock, nodes)
     for peer in ("n2", "n3", "n4"):
@@ -95,6 +104,7 @@ def test_propose_without_quorum_does_not_commit():
 
 
 def test_follower_catches_up_after_partition():
+    """Verify that follower catches up after partition."""
     clock, network, nodes, machines = cluster()
     elect_leader(clock, nodes)
     for peer in nodes:
@@ -111,6 +121,7 @@ def test_follower_catches_up_after_partition():
 
 
 def test_follower_cannot_propose():
+    """Verify that follower cannot propose."""
     clock, _, nodes, _ = cluster()
     elect_leader(clock, nodes)
     with pytest.raises(NotLeaderError):
@@ -118,6 +129,7 @@ def test_follower_cannot_propose():
 
 
 def test_commands_apply_in_order_on_every_replica():
+    """Verify that commands apply in order on every replica."""
     clock, _, nodes, machines = cluster()
     elect_leader(clock, nodes)
     for index in range(3):
@@ -130,6 +142,7 @@ def test_commands_apply_in_order_on_every_replica():
 
 
 def test_new_leader_keeps_committed_entries():
+    """Verify that new leader keeps committed entries."""
     clock, network, nodes, machines = cluster()
     elect_leader(clock, nodes)
     assert nodes["n0"].propose({"msg_id": "m1"}) is not None
@@ -147,6 +160,7 @@ def test_new_leader_keeps_committed_entries():
 
 
 def test_duplicate_command_is_deduplicated_by_fsm():
+    """Verify that duplicate command is deduplicated by fsm."""
     clock, _, nodes, machines = cluster(apply_factory=CalendarFSM)
     elect_leader(clock, nodes)
 
@@ -160,6 +174,7 @@ def test_duplicate_command_is_deduplicated_by_fsm():
 
 
 def test_status_includes_last_applied():
+    """Verify that status includes last applied."""
     clock, _, nodes, _ = cluster()
     elect_leader(clock, nodes)
     nodes["n0"].propose({"msg_id": "m1"})
@@ -167,6 +182,7 @@ def test_status_includes_last_applied():
 
 
 def test_malformed_sequence_cannot_wedge_the_committed_log():
+    """Verify that malformed sequence cannot wedge the committed log."""
     clock, _, nodes, machines = cluster(apply_factory=CalendarState)
     elect_leader(clock, nodes)
 

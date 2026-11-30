@@ -32,12 +32,14 @@ class TokenSigner:
     """Issue and verify expiring bearer tokens using a shared server secret."""
 
     def __init__(self, secret: str) -> None:
+        """Initialize the instance and its required state."""
         if len(secret.encode("utf-8")) < 32:
             raise ValueError("auth: SDCAL_AUTH_SECRET must be at least 32 bytes")
         self._secret = secret.encode("utf-8")
 
     @classmethod
     def from_environment(cls) -> "TokenSigner":
+        """Build the configured instance from environment variables."""
         secret = os.environ.get("SDCAL_AUTH_SECRET", "")
         if not secret:
             raise AuthenticationNotConfigured(
@@ -46,6 +48,7 @@ class TokenSigner:
         return cls(secret)
 
     def issue(self, user_id: str) -> str:
+        """Create a signed bearer token for the specified user."""
         payload = json.dumps(
             {"sub": user_id, "exp": int(time.time()) + TOKEN_LIFETIME_SECONDS},
             separators=(",", ":"),
@@ -57,6 +60,7 @@ class TokenSigner:
         return f"{encoded}.{base64.urlsafe_b64encode(signature).rstrip(b'=').decode('ascii')}"
 
     def authenticate(self, token: str) -> str:
+        """Validate the bearer token and return its associated user ID."""
         try:
             encoded, encoded_signature = token.split(".", 1)
             signature = _decode_base64(encoded_signature)
@@ -80,10 +84,12 @@ class TokenSigner:
 
 
 def _decode_base64(value: str) -> bytes:
+    """Decode base64."""
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
 def normalize_user_id(value: object) -> str:
+    """Normalize user id."""
     if not isinstance(value, str):
         raise ValueError("invalid_user_id")
     normalized = value.strip().lower()
@@ -95,6 +101,7 @@ def normalize_user_id(value: object) -> str:
 
 
 def hash_password(password: object) -> Dict[str, str]:
+    """Hash password."""
     if not isinstance(password, str) or not 8 <= len(password) <= 256:
         raise ValueError("weak_password")
     salt = secrets.token_bytes(16)
@@ -108,6 +115,7 @@ def hash_password(password: object) -> Dict[str, str]:
 
 
 def verify_password(password: object, account: Dict[str, str]) -> bool:
+    """Verify password."""
     if account is None:
         account = _DUMMY_ACCOUNT
     if not isinstance(password, str):
@@ -127,6 +135,7 @@ class TokenRegistry:
     """Resolve bearer tokens to calendar user IDs without retaining raw tokens."""
 
     def __init__(self, users_to_tokens: Dict[str, Iterable[str]]) -> None:
+        """Initialize the instance and its required state."""
         self._tokens: Dict[str, str] = {}
         self.user_ids = frozenset(users_to_tokens)
         for user_id, tokens in users_to_tokens.items():
@@ -142,6 +151,7 @@ class TokenRegistry:
 
     @classmethod
     def from_environment(cls) -> "TokenRegistry":
+        """Build the configured instance from environment variables."""
         raw = os.environ.get("SDCAL_API_TOKENS", "")
         if not raw:
             raise AuthenticationNotConfigured(
@@ -167,6 +177,7 @@ class TokenRegistry:
         return cls(users_to_tokens)
 
     def authenticate(self, token: str) -> str:
+        """Validate the bearer token and return its associated user ID."""
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         for configured_digest, user_id in self._tokens.items():
             if secrets.compare_digest(digest, configured_digest):

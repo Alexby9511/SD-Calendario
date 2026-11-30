@@ -1,9 +1,4 @@
-"""State-machine adapter used by Raft replicas.
-
-``CalendarFSM`` snapshots are dictionaries; Raft snapshots are opaque bytes.
-This adapter owns the encoding and keeps the consensus layer independent from
-the calendar domain.
-"""
+"""State-machine adapter used by Raft replicas."""
 
 import json
 from typing import Any, Dict, List, Optional
@@ -17,16 +12,11 @@ class CalendarState:
     """CalendarFSM with the ``apply``/``snapshot``/``restore`` interface."""
 
     def __init__(self) -> None:
+        """Initialize the instance and its required state."""
         self.fsm = CalendarFSM()
 
     def apply(self, command: Dict[str, Any]) -> Dict[str, Any]:
-        """Apply a command, never raising: the replicated log must stay total.
-
-        An exception escaping here aborts ``RaftNode._apply_committed`` with the
-        entry still unapplied, so every later commit re-raises and consensus is
-        permanently wedged on all replicas. Malformed commands are recorded as
-        rejections instead.
-        """
+        """Apply a command, never raising: the replicated log must stay total."""
         try:
             return self.fsm.apply(command)
         except (KeyError, TypeError, ValueError) as exc:
@@ -37,6 +27,7 @@ class CalendarState:
             return self._rejected(type(exc).__name__)
 
     def _rejected(self, reason: str) -> Dict[str, Any]:
+        """Build a standard rejected-command response without raising an exception."""
         return {
             "code": 422,
             "deduplicated": False,
@@ -45,6 +36,7 @@ class CalendarState:
         }
 
     def snapshot(self) -> bytes:
+        """Serialize the current state for durable snapshot storage."""
         return canonical_bytes(self.fsm.snapshot())
 
     def read_snapshot(self) -> Dict[str, Any]:
@@ -52,9 +44,11 @@ class CalendarState:
         return self.fsm.read_snapshot()
 
     def accounts_snapshot(self) -> Dict[str, Dict[str, str]]:
+        """Return the registered account credential records."""
         return self.fsm.accounts_snapshot()
 
     def restore(self, data: bytes) -> None:
+        """Replace the current state with the supplied snapshot."""
         self.fsm = CalendarFSM.from_snapshot(
             json.loads(data.decode("utf-8"))
         )
@@ -66,6 +60,7 @@ class CalendarState:
         end: Optional[str] = None,
         viewer: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Return the requested users' busy windows for the time range."""
         return self.fsm.availability(users, start, end, viewer)
 
     def conflicts(
@@ -75,6 +70,7 @@ class CalendarState:
         end: str,
         exclude_uid: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Return events that overlap the requested time range."""
         return self.fsm.conflicts(user, start, end, exclude_uid)
 
     def sync(
@@ -84,9 +80,11 @@ class CalendarState:
         user_id: Optional[str] = None,
         include_snapshot: bool = True,
     ) -> Dict[str, Any]:
+        """Return synchronization data after the supplied cursor."""
         if user_id is not None:
             return self.fsm.sync_for(user_id, since, limit, include_snapshot)
         return self.fsm.sync(since, limit)
 
     def has_expired_events(self, now: str) -> bool:
+        """Report whether any calendar events have expired."""
         return self.fsm.has_expired_events(now)

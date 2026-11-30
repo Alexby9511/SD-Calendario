@@ -1,3 +1,4 @@
+"""Tests ray ticker behavior and its edge cases."""
 import time
 import uuid
 
@@ -11,6 +12,7 @@ from server.ray_app.raft_ticker import start_tickers, stop_tickers
 
 
 def request_command(index: int, title: str):
+    """Build a request command for the test cluster."""
     token = f"01J000000000000000000000{index:02d}"
     return {
         "deployment_id": "dep1",
@@ -28,6 +30,7 @@ def request_command(index: int, title: str):
 
 
 def wait_for_leader(cluster: RaftCluster, timeout: float = 15.0):
+    """Wait for for leader."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         leader = cluster.leader()
@@ -38,6 +41,7 @@ def wait_for_leader(cluster: RaftCluster, timeout: float = 15.0):
 
 
 def wait_for_applied(cluster: RaftCluster, index: int, timeout: float = 15.0):
+    """Wait for for applied."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         statuses = cluster.statuses()
@@ -51,6 +55,7 @@ def wait_for_applied(cluster: RaftCluster, index: int, timeout: float = 15.0):
 
 @pytest.fixture(scope="module")
 def ray_runtime():
+    """Start and stop the Ray runtime used by the integration tests."""
     initialized = ray.is_initialized()
     if not initialized:
         ray.init(num_cpus=1, include_dashboard=False, ignore_reinit_error=True)
@@ -61,6 +66,7 @@ def ray_runtime():
 
 @pytest.fixture
 def ticking_cluster(ray_runtime, tmp_path):
+    """Start a Raft cluster with its periodic ticker actors."""
     namespace = f"sdcal-test-{uuid.uuid4().hex}"
     node_ids = [f"n{index}" for index in range(5)]
     db_paths = {node_id: str(tmp_path / f"{node_id}.db") for node_id in node_ids}
@@ -75,6 +81,7 @@ def ticking_cluster(ray_runtime, tmp_path):
 
 
 def test_ticker_elects_leader_without_manual_trigger(ticking_cluster):
+    """Verify that ticker elects leader without manual trigger."""
     cluster, actors = ticking_cluster
     leader_id = wait_for_leader(cluster)
     assert leader_id is not None
@@ -90,6 +97,7 @@ def test_ticker_elects_leader_without_manual_trigger(ticking_cluster):
 
 
 def test_cluster_propose_commits_and_reaches_every_replica(ticking_cluster):
+    """Verify that cluster propose commits and reaches every replica."""
     cluster, actors = ticking_cluster
     assert wait_for_leader(cluster) is not None
 
@@ -101,6 +109,7 @@ def test_cluster_propose_commits_and_reaches_every_replica(ticking_cluster):
 
 
 def test_cluster_keeps_committing_with_two_replicas_down(ticking_cluster):
+    """Verify that cluster keeps committing with two replicas down."""
     cluster, actors = ticking_cluster
     leader_id = wait_for_leader(cluster)
     assert leader_id is not None
@@ -114,6 +123,7 @@ def test_cluster_keeps_committing_with_two_replicas_down(ticking_cluster):
 
 
 def test_cluster_refuses_to_commit_without_quorum(ticking_cluster):
+    """Verify that cluster refuses to commit without quorum."""
     cluster, actors = ticking_cluster
     leader_id = wait_for_leader(cluster)
     assert leader_id is not None
@@ -130,6 +140,7 @@ def test_cluster_refuses_to_commit_without_quorum(ticking_cluster):
 
 
 def test_second_api_attaches_to_the_existing_tickers(ticking_cluster):
+    """Verify that second api attaches to the existing tickers."""
     cluster, actors = ticking_cluster
     assert wait_for_leader(cluster) is not None
 
@@ -148,6 +159,7 @@ def test_second_api_attaches_to_the_existing_tickers(ticking_cluster):
 
 
 def test_cluster_replaces_a_dead_leader_and_follower(ticking_cluster):
+    """Verify that cluster replaces a dead leader and follower."""
     cluster, actors = ticking_cluster
     leader_id = wait_for_leader(cluster)
     assert leader_id is not None
@@ -157,6 +169,7 @@ def test_cluster_replaces_a_dead_leader_and_follower(ticking_cluster):
         ray.kill(actors[node_id])
 
     def new_leader():
+        """Wait until the test cluster elects a replacement leader."""
         statuses = cluster.statuses()
         leaders = [
             node_id
@@ -181,6 +194,7 @@ def test_cluster_replaces_a_dead_leader_and_follower(ticking_cluster):
 
 
 def test_api_commits_through_the_raft_cluster(ticking_cluster, monkeypatch):
+    """Verify that api commits through the raft cluster."""
     import json
 
     from fastapi.testclient import TestClient

@@ -1,8 +1,4 @@
-"""Logging helpers with the project log format.
-
-Every line carries an ISO 8601 UTC timestamp, the level, the component and
-the identifiers of the operation when they are known.
-"""
+"""Logging helpers with the project log format."""
 
 import logging
 from datetime import datetime, timezone
@@ -12,9 +8,11 @@ _CONFIGURED = False
 
 
 class UTCFormatter(logging.Formatter):
+    """Formats log timestamps in UTC using the project date format."""
     def formatTime(
         self, record: logging.LogRecord, datefmt: Optional[str] = None
     ) -> str:
+        """Format a log record timestamp in UTC."""
         timestamp = datetime.fromtimestamp(record.created, timezone.utc)
         if datefmt:
             return timestamp.strftime(datefmt)
@@ -22,6 +20,7 @@ class UTCFormatter(logging.Formatter):
 
 
 def _formatter() -> logging.Formatter:
+    """Create the UTC formatter used by service loggers."""
     return UTCFormatter(
         "%(asctime)s %(levelname)s %(name)s %(message)s",
         datefmt="%Y-%m-%dT%H:%M:%S%z",

@@ -1,3 +1,4 @@
+"""Initializes the ray app package."""
 from .fsm import CalendarFSM
 from .coordinator import Coordinator, CoordinatorActor
 from .raft_actor import (

@@ -1,13 +1,4 @@
-"""Background drivers that advance the Raft timers of every replica.
-
-Timers live outside the replicas on purpose. An actor method that blocks on an
-RPC must not stop the actor from serving incoming requests, and two actors
-must never wait for each other. Each ticker is a detached Ray actor, so the
-cluster keeps ticking even when every API process dies.
-
-A ticker resolves its replica by name on every round, so it follows a replica
-that the supervisor recreated after a crash.
-"""
+"""Background drivers that advance the Raft timers of every replica."""
 
 import threading
 import time
@@ -32,6 +23,7 @@ class _TickerReplica:
     """Plain implementation of the ticker loop."""
 
     def __init__(self, node_id: str, namespace: str, interval: float) -> None:
+        """Initialize the instance and its required state."""
         self.replica_id = node_id
         self.namespace = namespace
         self.interval = interval
@@ -43,17 +35,14 @@ class _TickerReplica:
         return ray.get_runtime_context().get_node_id()
 
     def run(self) -> None:
-        """Start the tick loop in a daemon thread and return immediately.
-
-        The actor must stay responsive: a blocking loop would queue every
-        later method call (including ``node_id``) behind it forever.
-        """
+        """Start the tick loop in a daemon thread and return immediately."""
         if self._thread is not None:
             return
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
     def _loop(self) -> None:
+        """Run periodic Raft ticks until the ticker actor is stopped."""
         while True:
             time.sleep(self.interval)
             try:

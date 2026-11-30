@@ -1,12 +1,4 @@
-"""Placement planning for Raft replicas on distinct Ray nodes.
-
-Each replica keeps its SQLite database on the node where its actor runs, so
-the placement must survive the restart of that node. A Ray ``NodeID`` changes
-when a node restarts, therefore a node that declares a unique custom resource
-(for example ``sdcal-node-1``) is identified by that resource instead. Nodes
-without such a resource fall back to their ``NodeID``, which is enough for
-long-lived clusters but not for a node that rejoins the cluster.
-"""
+"""Placement planning for Raft replicas on distinct Ray nodes."""
 
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -30,15 +22,7 @@ def plan_node_placement(
     node_info: Optional[Sequence[Mapping[str, Any]]] = None,
     existing_placements: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, str]:
-    """Assign each replica to one distinct alive Ray node.
-
-    Worker nodes are preferred over the head node. ``strict`` fails when the
-    cluster does not have enough alive nodes. ``auto`` uses strict placement
-    when possible and otherwise returns an empty mapping for local development.
-
-    The returned keys are placement targets (``"node:<id>"`` or
-    ``"resource:<name>"``); see :func:`placement_options`.
-    """
+    """Assign each replica to one distinct alive Ray node."""
     if mode not in PLACEMENT_MODES:
         raise ValueError(f"raft: unknown placement mode {mode!r}")
 
@@ -192,6 +176,7 @@ def head_node_id(
 def _alive_nodes(
     node_info: Optional[Sequence[Mapping[str, Any]]],
 ) -> List[Mapping[str, Any]]:
+    """Return information for Ray nodes currently marked alive."""
     if node_info is None:
         try:
             import ray
@@ -215,6 +200,7 @@ def _alive_nodes(
 def _select_nodes(
     nodes: Sequence[Mapping[str, Any]], count: int
 ) -> List[Mapping[str, Any]]:
+    """Select nodes."""
     workers = [info for info in nodes if not _is_head(info)]
     if len(workers) >= count:
         # Replica IDs map to SQLite files on worker volumes, so choose by
@@ -231,6 +217,7 @@ def _node_selection_key(
     info: Mapping[str, Any],
     all_nodes: Sequence[Mapping[str, Any]],
 ) -> Tuple[int, str]:
+    """Build a stable ordering key for selecting a Ray node."""
     resources = _stable_resources(info, all_nodes)
     if resources:
         return 0, resources[0]
@@ -267,6 +254,7 @@ def _stable_resources(
 
 
 def _resource_names(info: Mapping[str, Any]) -> List[str]:
+    """Return unique stable resource names advertised by live workers."""
     resources = info.get("Resources", {})
     if not isinstance(resources, Mapping):
         return []
@@ -281,6 +269,7 @@ def _resource_names(info: Mapping[str, Any]) -> List[str]:
 
 
 def _has_resource(info: Mapping[str, Any], name: str) -> bool:
+    """Check whether a Ray node advertises the requested resource."""
     resources = info.get("Resources", {})
     if not isinstance(resources, Mapping):
         return False
@@ -289,5 +278,6 @@ def _has_resource(info: Mapping[str, Any], name: str) -> bool:
 
 
 def _is_head(info: Mapping[str, Any]) -> bool:
+    """Check whether the node is the Ray cluster head."""
     resources = info.get("Resources", {})
     return isinstance(resources, Mapping) and "node:__internal_head__" in resources

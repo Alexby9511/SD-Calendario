@@ -1,9 +1,4 @@
-"""SQLite persistence for Raft term, vote and log.
-
-Raft requires ``current_term``, ``voted_for`` and the log to survive restarts.
-This module keeps that state in one local SQLite database per replica. It is
-persistence, not coordination: no other replica reads this file.
-"""
+"""SQLite persistence for Raft term, vote and log."""
 
 import json
 import sqlite3
@@ -33,6 +28,7 @@ CREATE TABLE IF NOT EXISTS snapshot (
 
 
 def _encode(value: Any) -> str:
+    """Encode."""
     return json.dumps(
         value,
         sort_keys=True,
@@ -83,6 +79,7 @@ class SQLiteStorage:
     """Local durable storage for one Raft replica."""
 
     def __init__(self, path: Path) -> None:
+        """Initialize the instance and its required state."""
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -95,16 +92,20 @@ class SQLiteStorage:
             self._connection.commit()
 
     def __enter__(self) -> "SQLiteStorage":
+        """Return this instance for use as a context manager."""
         return self
 
     def __exit__(self, *exc_info: Any) -> None:
+        """Release this instance?s resources when leaving a context manager."""
         self.close()
 
     def close(self) -> None:
+        """Close the resources owned by this instance."""
         with self._lock:
             self._connection.close()
 
     def load_meta(self) -> Dict[str, Any]:
+        """Load meta."""
         with self._lock:
             rows = self._connection.execute(
                 "SELECT key, value FROM meta"
@@ -118,6 +119,7 @@ class SQLiteStorage:
         snapshot_index: int = 0,
         snapshot_term: int = 0,
     ) -> None:
+        """Persist meta."""
         values = {
             "current_term": current_term,
             "voted_for": voted_for,
@@ -131,6 +133,7 @@ class SQLiteStorage:
             )
 
     def load_log(self) -> List[LogEntry]:
+        """Load log."""
         with self._lock:
             rows = self._connection.execute(
                 "SELECT idx, term, command FROM log ORDER BY idx"
@@ -150,6 +153,7 @@ class SQLiteStorage:
         replace: bool = False,
         truncate_from: Optional[int] = None,
     ) -> None:
+        """Persist log."""
         if replace and truncate_from is not None:
             raise ValueError("raft: cannot replace and truncate the log together")
         rows = [
@@ -173,6 +177,7 @@ class SQLiteStorage:
         last_included_term: int,
         data: bytes,
     ) -> None:
+        """Persist snapshot."""
         with self._lock, self._connection:
             self._connection.execute(
                 "INSERT OR REPLACE INTO snapshot"
@@ -192,6 +197,7 @@ class SQLiteStorage:
             )
 
     def load_snapshot(self) -> Optional[Tuple[int, int, bytes]]:
+        """Load snapshot."""
         with self._lock:
             row = self._connection.execute(
                 "SELECT last_included_index, last_included_term, data "

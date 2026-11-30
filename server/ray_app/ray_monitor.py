@@ -7,6 +7,7 @@ from .logging_config import get_logger
 
 
 class RayConnectionMonitor:
+    """Monitors Ray connectivity and reattaches the API to the cluster."""
     def __init__(
         self,
         ray_module: Any,
@@ -16,6 +17,7 @@ class RayConnectionMonitor:
         interval: float = 2.0,
         timeout: float = 3.0,
     ) -> None:
+        """Initialize the instance and its required state."""
         self.ray = ray_module
         self.address = address
         self.connect = connect
@@ -28,6 +30,7 @@ class RayConnectionMonitor:
         self._thread: Optional[threading.Thread] = None
 
     def check_once(self) -> bool:
+        """Check once."""
         if not self.ray.is_initialized():
             return self._reconnect()
         try:
@@ -43,6 +46,7 @@ class RayConnectionMonitor:
         return True
 
     def start(self) -> None:
+        """Start."""
         if self._thread is not None:
             return
         self._thread = threading.Thread(
@@ -53,11 +57,13 @@ class RayConnectionMonitor:
         self._thread.start()
 
     def stop(self) -> None:
+        """Stop."""
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=self.interval + 1)
 
     def _run(self) -> None:
+        """Run periodic Ray connectivity checks until the monitor is stopped."""
         while not self._stop.wait(self.interval):
             try:
                 self.check_once()
@@ -65,6 +71,7 @@ class RayConnectionMonitor:
                 self.logger.exception("Ray connection monitor iteration failed")
 
     def _reconnect(self) -> bool:
+        """Reconnect to Ray and report failures for a later retry."""
         try:
             self.ray.shutdown()
         except Exception as exc:
@@ -81,6 +88,7 @@ class RayConnectionMonitor:
         return True
 
     def _attach_cluster(self) -> bool:
+        """Reattach the API to the running Raft cluster after reconnection."""
         try:
             self.after_reconnect()
         except Exception:

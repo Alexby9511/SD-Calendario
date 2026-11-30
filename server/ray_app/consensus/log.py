@@ -6,11 +6,7 @@ from .messages import LogEntry
 
 
 class RaftLog:
-    """Ordered Raft log.
-
-    Entries are 1-based and contiguous. A snapshot covers every index up to
-    ``snapshot_index``; the log only stores entries after it.
-    """
+    """Ordered Raft log."""
 
     def __init__(
         self,
@@ -18,6 +14,7 @@ class RaftLog:
         snapshot_index: int = 0,
         snapshot_term: int = 0,
     ) -> None:
+        """Initialize the instance and its required state."""
         if snapshot_index < 0 or snapshot_term < 0:
             raise ValueError("raft: snapshot index and term must be non-negative")
         self.snapshot_index = snapshot_index
@@ -26,6 +23,7 @@ class RaftLog:
         self._validate_contiguous()
 
     def _validate_contiguous(self) -> None:
+        """Validate contiguous."""
         expected = self.snapshot_index + 1
         for entry in self._entries:
             if entry.index != expected:
@@ -39,10 +37,12 @@ class RaftLog:
 
     @property
     def last_index(self) -> int:
+        """Return the index of the last stored log entry."""
         return self._entries[-1].index if self._entries else self.snapshot_index
 
     @property
     def last_term(self) -> int:
+        """Return the term of the last stored log entry."""
         return self._entries[-1].term if self._entries else self.snapshot_term
 
     def term_at(self, index: int) -> int:
@@ -73,11 +73,7 @@ class RaftLog:
         prev_log_term: int,
         entries: Iterable[LogEntry],
     ) -> bool:
-        """Replicate ``entries`` after ``prev_log_index``.
-
-        Returns ``False`` when the previous entry does not match, so the leader
-        can retry with an earlier index (or send a snapshot).
-        """
+        """Replicate ``entries`` after ``prev_log_index``."""
         if prev_log_index < self.snapshot_index:
             return False
         if prev_log_index > self.last_index:

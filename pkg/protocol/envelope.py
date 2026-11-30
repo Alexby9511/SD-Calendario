@@ -1,3 +1,4 @@
+"""Defines signed and validated protocol messages exchanged by clients and the server."""
 from dataclasses import dataclass, asdict
 from hashlib import sha256
 from typing import Any, Dict, Mapping, Optional
@@ -23,14 +24,7 @@ MAX_SEQUENCE = 2**63 - 1
 
 
 def _sequence_value(data: Mapping[str, Any], name: str) -> int:
-    """Return a strict non-negative integer for a sequence field.
-
-    ``int()`` is deliberately not used: it silently truncates ``1.9`` to ``1``,
-    turns booleans into ``0``/``1`` and accepts numeric strings, so the signed
-    value could differ from the received one. It also raised ``OverflowError``
-    for JSON numbers such as ``1e999`` (parsed as ``inf``), an exception the
-    state-machine adapter does not expect.
-    """
+    """Return a strict non-negative integer for a sequence field."""
     value = data[name]
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"protocol: {name} must be an integer")
@@ -40,12 +34,7 @@ def _sequence_value(data: Mapping[str, Any], name: str) -> int:
 
 
 def _require_utf8(values: Dict[str, Any]) -> None:
-    """Reject strings that cannot be encoded as UTF-8.
-
-    A lone surrogate such as ``\\ud800`` parses as JSON and survives in memory,
-    but SQLite and ``canonical_bytes`` cannot encode it. Rejecting it here keeps
-    the replicated log total instead of failing halfway through a write.
-    """
+    """Reject strings that cannot be encoded as UTF-8."""
     for name, value in values.items():
         if not isinstance(value, str):
             continue
@@ -57,6 +46,7 @@ def _require_utf8(values: Dict[str, Any]) -> None:
 
 @dataclass
 class Envelope:
+    """Represents a validated, signed message exchanged by clients and the server."""
     deployment_id: str
     group_id: str
     msg_id: str
@@ -72,6 +62,7 @@ class Envelope:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Envelope":
+        """Build an envelope from its serialized dictionary representation."""
         return cls(
             deployment_id=data["deployment_id"],
             group_id=data["group_id"],
@@ -88,6 +79,7 @@ class Envelope:
         )
 
     def signing_input(self) -> bytes:
+        """Serialize the message fields used as cryptographic signing input."""
         fields = {
             "deployment_id": self.deployment_id,
             "group_id": self.group_id,
@@ -104,11 +96,13 @@ class Envelope:
         return canonical_bytes(fields)
 
     def sign(self, private_key: Ed25519PrivateKey) -> None:
+        """Sign the message using the supplied private key."""
         if self.type == "EVALUATE":
             raise ValueError("protocol: system commands are not signed by clients")
         self.signature = private_key.sign(self.signing_input()).hex()
 
     def verify(self, public_key: Ed25519PublicKey) -> bool:
+        """Verify."""
         if not self.signature:
             return False
         try:
@@ -118,6 +112,7 @@ class Envelope:
             return False
 
     def validate(self) -> None:
+        """Validate the value against the protocol requirements."""
         for name in ("deployment_id", "group_id", "msg_id", "uid", "sender_id"):
             if not str(getattr(self, name)).strip():
                 raise ValueError(f"protocol: empty {name}")
@@ -148,7 +143,9 @@ class Envelope:
             raise ValueError("protocol: payload must be valid UTF-8") from exc
 
     def message_hash(self) -> str:
+        """Return a SHA-256 digest of the canonical signing input."""
         return sha256(self.signing_input()).hexdigest()
 
     def to_dict(self) -> Dict[str, Any]:
+        """Serialize the envelope as a dictionary."""
         return asdict(self)

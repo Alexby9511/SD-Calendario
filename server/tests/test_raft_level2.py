@@ -1,10 +1,4 @@
-"""Level-2 chaos scenarios at the consensus core.
-
-The service must survive two independent failures without losing confirmed
-commands. These tests isolate the old leader, elect a new one with the
-remaining quorum, and check that the isolated leader can neither commit nor
-create a split brain when it rejoins.
-"""
+"""Level-2 chaos scenarios at the consensus core."""
 
 import logging
 import random
@@ -19,6 +13,7 @@ from server.ray_app.logging_config import _formatter
 
 
 def cluster(size: int = 5):
+    """Create a test Raft cluster with the requested state machine."""
     clock = FakeClock()
     network = InMemoryNetwork()
     nodes = {}
@@ -44,6 +39,7 @@ def cluster(size: int = 5):
 
 
 def request_command(msg_id: str, title: str = "Diseño"):
+    """Build a request command for the test cluster."""
     return {
         "deployment_id": "dep1",
         "group_id": "team",
@@ -60,18 +56,21 @@ def request_command(msg_id: str, title: str = "Diseño"):
 
 
 def elect_leader(clock, nodes, leader_id: str = "n0"):
+    """Elect leader."""
     clock.advance(1.0)
     nodes[leader_id].tick()
     assert nodes[leader_id].role is Role.LEADER
 
 
 def isolate(network, node_id, peers):
+    """Partition the selected replica from the rest of the test cluster."""
     for peer in peers:
         if peer != node_id:
             network.cut(node_id, peer)
 
 
 def test_isolated_old_leader_cannot_commit_and_rejoins_as_follower():
+    """Verify that isolated old leader cannot commit and rejoins as follower."""
     clock, network, nodes, machines = cluster()
     elect_leader(clock, nodes)
     assert nodes["n0"].propose(request_command("m1"))["code"] == 200
@@ -111,6 +110,7 @@ def test_isolated_old_leader_cannot_commit_and_rejoins_as_follower():
 
 
 def test_every_pair_of_replica_crashes_leaves_a_writable_quorum():
+    """Verify that every pair of replica crashes leaves a writable quorum."""
     for failed in combinations(("n0", "n1", "n2", "n3", "n4"), 2):
         clock, network, nodes, machines = cluster()
         elect_leader(clock, nodes)
@@ -133,6 +133,7 @@ def test_every_pair_of_replica_crashes_leaves_a_writable_quorum():
 
 
 def test_retried_msg_id_is_deduplicated_after_leader_change():
+    """Verify that retried msg id is deduplicated after leader change."""
     clock, network, nodes, machines = cluster()
     elect_leader(clock, nodes)
     command = request_command("m1")
@@ -159,6 +160,7 @@ def test_retried_msg_id_is_deduplicated_after_leader_change():
 
 
 def test_raft_logs_carry_timestamp_component_and_msg_id(caplog):
+    """Verify that raft logs carry timestamp component and msg id."""
     clock, network, nodes, _ = cluster()
     with caplog.at_level(logging.INFO, logger="sdcal.raft.node"):
         elect_leader(clock, nodes)

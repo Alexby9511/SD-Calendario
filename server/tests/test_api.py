@@ -1,3 +1,4 @@
+"""Tests api behavior and its edge cases."""
 import json
 
 from fastapi.testclient import TestClient
@@ -11,6 +12,7 @@ from server.ray_app.ratelimit import SlidingWindowLimiter
 
 
 def command(msg_id):
+    """Build a calendar command with the required protocol fields."""
     return {
         "deployment_id": "dep1",
         "group_id": "team",
@@ -27,6 +29,7 @@ def command(msg_id):
 
 
 def personal_command(msg_id, sender, uid, start, end):
+    """Build a command for creating a personal calendar event."""
     body = command(msg_id)
     body["sender_id"] = sender
     body["uid"] = uid
@@ -41,6 +44,7 @@ def personal_command(msg_id, sender, uid, start, end):
 
 @pytest.fixture
 def client(monkeypatch):
+    """Create a test client for the calendar API."""
     monkeypatch.setenv("SDCAL_AUTH_SECRET", "test-signing-secret-that-is-at-least-32-bytes")
     monkeypatch.setenv(
         "SDCAL_API_TOKENS",
@@ -52,11 +56,13 @@ def client(monkeypatch):
 
 
 def headers(user="alice"):
+    """Build authorization headers for an API request."""
     token = "a" * 40 if user == "alice" else "b" * 40
     return {"Authorization": f"Bearer {token}"}
 
 
 def test_status_and_command(client):
+    """Verify that status and command."""
     assert client.get("/health").status_code == 200
     assert client.get("/ready").status_code == 200
     response = client.post(
@@ -70,6 +76,7 @@ def test_status_and_command(client):
 
 
 def test_reset_coordinator_drops_the_cached_handle(monkeypatch):
+    """Verify that reset coordinator drops the cached handle."""
     monkeypatch.setattr(api, "coordinator_actor", object())
 
     api.reset_coordinator()
@@ -78,6 +85,7 @@ def test_reset_coordinator_drops_the_cached_handle(monkeypatch):
 
 
 def test_sync_rejects_limits_over_one_thousand(client):
+    """Verify that sync rejects limits over one thousand."""
     response = client.get("/v1/sync?limit=1001", headers=headers())
 
     assert response.status_code == 422
@@ -85,6 +93,7 @@ def test_sync_rejects_limits_over_one_thousand(client):
 
 
 def test_token_registry_reads_current_environment(monkeypatch):
+    """Verify that token registry reads current environment."""
     first_token = "a" * 40
     second_token = "b" * 40
     monkeypatch.setenv("SDCAL_API_TOKENS", json.dumps({"alice": first_token}))
@@ -95,6 +104,7 @@ def test_token_registry_reads_current_environment(monkeypatch):
 
 
 def test_registration_login_and_calendar_data_use_the_authenticated_account(client):
+    """Verify that registration login and calendar data use the authenticated account."""
     registered = client.post(
         "/v1/auth/register",
         json={"user_id": "New_User", "password": "secure password"},
@@ -141,6 +151,7 @@ def test_registration_login_and_calendar_data_use_the_authenticated_account(clie
 
 
 def test_validate_user_finds_registered_accounts(client):
+    """Verify that validate user finds registered accounts."""
     registered = client.post(
         "/v1/auth/register",
         json={"user_id": "ana", "password": "secure password"},
@@ -168,6 +179,7 @@ def test_validate_user_finds_registered_accounts(client):
 
 
 def test_calendar_share_rejects_unregistered_users(client):
+    """Verify that calendar share rejects unregistered users."""
     body = command("01J00000000000000000000062")
     body["type"] = "SHARE_CALENDAR"
     body["payload"] = {
@@ -183,6 +195,7 @@ def test_calendar_share_rejects_unregistered_users(client):
 
 
 def test_registration_validates_identifier_and_password(client):
+    """Verify that registration validates identifier and password."""
     invalid_id = client.post(
         "/v1/auth/register",
         json={"user_id": "a!", "password": "secure password"},
@@ -199,6 +212,7 @@ def test_registration_validates_identifier_and_password(client):
 
 
 def test_calendar_commands_cannot_submit_internal_account_operations(client):
+    """Verify that calendar commands cannot submit internal account operations."""
     response = client.post(
         "/v1/commands",
         json={"internal_type": "REGISTER_ACCOUNT", "user_id": "another_user"},
@@ -210,6 +224,7 @@ def test_calendar_commands_cannot_submit_internal_account_operations(client):
 
 
 def test_calendar_commands_cannot_submit_system_evaluation(client):
+    """Verify that calendar commands cannot submit system evaluation."""
     body = command("01J00000000000000000000031")
     body["type"] = "EVALUATE"
     body["uid"] = "system:calendar"
@@ -222,6 +237,7 @@ def test_calendar_commands_cannot_submit_system_evaluation(client):
 
 
 def test_lone_surrogate_command_is_rejected_instead_of_crashing_the_service(client):
+    """Verify that lone surrogate command is rejected instead of crashing the service."""
     body = (
         '{"deployment_id":"dep1","group_id":"\\ud800",'
         '"msg_id":"01J00000000000000000000041","type":"REQUEST",'
@@ -248,6 +264,7 @@ def test_lone_surrogate_command_is_rejected_instead_of_crashing_the_service(clie
 
 
 def test_reserved_system_identity_cannot_register(client):
+    """Verify that reserved system identity cannot register."""
     response = client.post(
         "/v1/auth/register",
         json={"user_id": "System", "password": "secure password"},
@@ -258,6 +275,7 @@ def test_reserved_system_identity_cannot_register(client):
 
 
 def test_availability_hides_users_without_a_share(client):
+    """Verify that availability hides users without a share."""
     body = command("01J00000000000000000000061")
     body["sender_id"] = "bob"
     body["uid"] = "bob:01J00000000000000000000061"
@@ -278,6 +296,7 @@ def test_availability_hides_users_without_a_share(client):
 
 
 def test_auth_endpoints_are_rate_limited_per_client(client, monkeypatch):
+    """Verify that auth endpoints are rate limited per client."""
     monkeypatch.setattr(
         api, "auth_limiter", SlidingWindowLimiter(limit=2, window_seconds=60)
     )
@@ -298,7 +317,9 @@ def test_auth_endpoints_are_rate_limited_per_client(client, monkeypatch):
 
 
 def test_local_availability_timeout_returns_503(client, monkeypatch):
+    """Verify that local availability timeout returns 503."""
     def timeout(*args, **kwargs):
+        """Simulate a coordinator query that exceeds its timeout."""
         raise TimeoutError("query timed out")
 
     monkeypatch.setattr(api.local_coordinator, "availability", timeout)
@@ -310,6 +331,7 @@ def test_local_availability_timeout_returns_503(client, monkeypatch):
 
 
 def test_data_routes_require_a_bearer_token(client):
+    """Verify that data routes require a bearer token."""
     response = client.post(
         "/v1/commands",
         json=command("01J00000000000000000000003"),
@@ -321,6 +343,7 @@ def test_data_routes_require_a_bearer_token(client):
 def test_invalid_bearer_token_is_401_when_only_the_signer_is_configured(
     client, monkeypatch
 ):
+    """Verify that invalid bearer token is 401 when only the signer is configured."""
     monkeypatch.delenv("SDCAL_API_TOKENS")
 
     response = client.get(
@@ -332,6 +355,7 @@ def test_invalid_bearer_token_is_401_when_only_the_signer_is_configured(
 
 
 def test_malformed_legacy_tokens_are_a_configuration_error(client, monkeypatch):
+    """Verify that malformed legacy tokens are a configuration error."""
     monkeypatch.setenv("SDCAL_API_TOKENS", "{not json")
 
     response = client.get(
@@ -346,6 +370,7 @@ def test_malformed_legacy_tokens_are_a_configuration_error(client, monkeypatch):
 
 
 def test_command_sender_must_match_authenticated_identity(client):
+    """Verify that command sender must match authenticated identity."""
     body = command("01J00000000000000000000004")
     body["sender_id"] = "bob"
 
@@ -360,6 +385,7 @@ def test_command_sender_must_match_authenticated_identity(client):
 
 
 def test_overflowing_sequence_is_rejected_instead_of_crashing_the_service(client):
+    """Verify that overflowing sequence is rejected instead of crashing the service."""
     body = (
         '{"deployment_id":"dep1","group_id":"team",'
         '"msg_id":"01J00000000000000000000005","type":"REQUEST",'
@@ -387,6 +413,7 @@ def test_overflowing_sequence_is_rejected_instead_of_crashing_the_service(client
 
 
 def test_personal_event_of_another_user_is_not_reported_as_a_conflict(client):
+    """Verify that personal event of another user is not reported as a conflict."""
     created = client.post(
         "/v1/commands",
         json=personal_command(

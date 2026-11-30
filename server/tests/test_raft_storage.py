@@ -1,3 +1,4 @@
+"""Tests raft storage behavior and its edge cases."""
 from server.ray_app.consensus.clock import FakeClock
 from server.ray_app.consensus.messages import AppendEntries, LogEntry, RequestVote
 from server.ray_app.consensus.node import RaftNode, Role
@@ -6,10 +7,12 @@ from server.ray_app.consensus.transport import InMemoryNetwork
 
 
 def entry(index: int, term: int = 1, msg_id: str = "") -> LogEntry:
+    """Return the entry at the requested index, if it is stored."""
     return LogEntry(index=index, term=term, command={"msg_id": msg_id or f"m{index}"})
 
 
 def open_node(path, node_id="n0", peers=(), apply_command=None):
+    """Open node."""
     storage = SQLiteStorage(path)
     node = RaftNode(
         node_id,
@@ -23,12 +26,14 @@ def open_node(path, node_id="n0", peers=(), apply_command=None):
 
 
 def test_empty_storage_has_no_meta_or_log(tmp_path):
+    """Verify that empty storage has no meta or log."""
     with SQLiteStorage(tmp_path / "raft.db") as storage:
         assert storage.load_meta() == {}
         assert storage.load_log() == []
 
 
 def test_meta_round_trip(tmp_path):
+    """Verify that meta round trip."""
     with SQLiteStorage(tmp_path / "raft.db") as storage:
         storage.save_meta(3, "n2")
         assert storage.load_meta() == {
@@ -48,12 +53,14 @@ def test_meta_round_trip(tmp_path):
 
 
 def test_log_round_trip(tmp_path):
+    """Verify that log round trip."""
     with SQLiteStorage(tmp_path / "raft.db") as storage:
         storage.save_log([entry(1), entry(2, term=2)])
         assert storage.load_log() == [entry(1), entry(2, term=2)]
 
 
 def test_save_log_appends_and_replaces(tmp_path):
+    """Verify that save log appends and replaces."""
     with SQLiteStorage(tmp_path / "raft.db") as storage:
         storage.save_log([entry(1), entry(2)])
         storage.save_log([entry(3, term=2)])
@@ -64,6 +71,7 @@ def test_save_log_appends_and_replaces(tmp_path):
 
 
 def test_save_log_replaces_only_a_conflicting_suffix(tmp_path):
+    """Verify that save log replaces only a conflicting suffix."""
     with SQLiteStorage(tmp_path / "raft.db") as storage:
         storage.save_log([entry(1), entry(2), entry(3)])
 
@@ -76,6 +84,7 @@ def test_save_log_replaces_only_a_conflicting_suffix(tmp_path):
 
 
 def test_restart_restores_term_vote_and_log(tmp_path):
+    """Verify that restart restores term vote and log."""
     path = tmp_path / "raft.db"
     node, storage = open_node(path, apply_command=lambda command: command)
     node.start_election()
@@ -97,6 +106,7 @@ def test_restart_restores_term_vote_and_log(tmp_path):
 
 
 def test_granted_vote_is_persisted_before_reply(tmp_path):
+    """Verify that granted vote is persisted before reply."""
     path = tmp_path / "raft.db"
     node, storage = open_node(path, node_id="n2", peers=("n0", "n1"))
     response = node.handle_request_vote(
@@ -118,6 +128,7 @@ def test_granted_vote_is_persisted_before_reply(tmp_path):
 
 
 def test_follower_append_is_persisted(tmp_path):
+    """Verify that follower append is persisted."""
     path = tmp_path / "raft.db"
     node, storage = open_node(path, node_id="n3", peers=("n0",))
     response = node.handle_append_entries(
@@ -142,6 +153,7 @@ def test_follower_append_is_persisted(tmp_path):
 
 
 def test_follower_truncation_is_persisted(tmp_path):
+    """Verify that follower truncation is persisted."""
     path = tmp_path / "raft.db"
     node, storage = open_node(path, node_id="n3", peers=("n0",))
     assert node.handle_append_entries(
@@ -172,6 +184,7 @@ def test_follower_truncation_is_persisted(tmp_path):
 
 
 def test_restart_restores_snapshot_base(tmp_path):
+    """Verify that restart restores snapshot base."""
     path = tmp_path / "raft.db"
     with SQLiteStorage(path) as storage:
         storage.save_meta(2, "n1", snapshot_index=5, snapshot_term=1)
@@ -188,6 +201,7 @@ def test_restart_restores_snapshot_base(tmp_path):
 
 
 def test_single_node_elects_itself_and_persists(tmp_path):
+    """Verify that single node elects itself and persists."""
     path = tmp_path / "raft.db"
     node, storage = open_node(path)
     node.start_election()
@@ -204,6 +218,7 @@ def test_single_node_elects_itself_and_persists(tmp_path):
 
 
 def test_save_log_round_trips_non_ascii_commands(tmp_path):
+    """Verify that save log round trips non ascii commands."""
     command = {"msg_id": "m1", "title": "Diseño"}
     with SQLiteStorage(tmp_path / "raft.db") as storage:
         storage.save_log([LogEntry(index=1, term=1, command=command)])

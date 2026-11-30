@@ -1,3 +1,4 @@
+"""Tests ray supervisor behavior and its edge cases."""
 import time
 import uuid
 
@@ -13,6 +14,7 @@ from server.ray_app.raft_supervisor import _SupervisorReplica
 
 
 def request_command(index: int, title: str):
+    """Build a request command for the test cluster."""
     token = f"01J000000000000000000000{index:02d}"
     return {
         "deployment_id": "dep1",
@@ -30,6 +32,7 @@ def request_command(index: int, title: str):
 
 
 def wait_for_leader(cluster: RaftCluster, timeout: float = 20.0):
+    """Wait for for leader."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         leader = cluster.leader()
@@ -40,6 +43,7 @@ def wait_for_leader(cluster: RaftCluster, timeout: float = 20.0):
 
 
 def wait_until(predicate, timeout: float = 30.0) -> bool:
+    """Wait for until."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -50,6 +54,7 @@ def wait_until(predicate, timeout: float = 30.0) -> bool:
 
 @pytest.fixture(scope="module")
 def ray_runtime():
+    """Start and stop the Ray runtime used by the integration tests."""
     initialized = ray.is_initialized()
     if not initialized:
         ray.init(num_cpus=1, include_dashboard=False, ignore_reinit_error=True)
@@ -60,6 +65,7 @@ def ray_runtime():
 
 @pytest.fixture
 def supervised_cluster(ray_runtime, tmp_path):
+    """Start a Raft cluster with its replica supervisor."""
     namespace = f"sdcal-test-{uuid.uuid4().hex}"
     node_ids = [f"n{index}" for index in range(5)]
     db_paths = {node_id: str(tmp_path / f"{node_id}.db") for node_id in node_ids}
@@ -76,6 +82,7 @@ def supervised_cluster(ray_runtime, tmp_path):
 
 
 def test_supervisor_recreates_a_killed_replica(supervised_cluster):
+    """Verify that supervisor recreates a killed replica."""
     cluster, actors, namespace = supervised_cluster
     leader_id = wait_for_leader(cluster)
     assert leader_id is not None
@@ -96,6 +103,7 @@ def test_supervisor_recreates_a_killed_replica(supervised_cluster):
 
 
 def test_recreated_replica_catches_up_with_the_leader(supervised_cluster):
+    """Verify that recreated replica catches up with the leader."""
     cluster, actors, namespace = supervised_cluster
     leader_id = wait_for_leader(cluster)
     assert leader_id is not None
@@ -107,6 +115,7 @@ def test_recreated_replica_catches_up_with_the_leader(supervised_cluster):
         assert result["code"] == 200
 
     def caught_up():
+        """Wait until the recreated replica has caught up with the leader."""
         statuses = cluster.statuses()
         return (
             victim in statuses
@@ -120,6 +129,7 @@ def test_recreated_replica_catches_up_with_the_leader(supervised_cluster):
 
 
 def test_cluster_keeps_committing_while_two_replicas_are_down(supervised_cluster):
+    """Verify that cluster keeps committing while two replicas are down."""
     cluster, actors, namespace = supervised_cluster
     leader_id = wait_for_leader(cluster)
     assert leader_id is not None
@@ -133,6 +143,7 @@ def test_cluster_keeps_committing_while_two_replicas_are_down(supervised_cluster
 
 
 def test_fresh_client_attaches_to_the_running_replicas(supervised_cluster):
+    """Verify that fresh client attaches to the running replicas."""
     cluster, actors, namespace = supervised_cluster
     assert wait_for_leader(cluster) is not None
 
@@ -144,6 +155,7 @@ def test_fresh_client_attaches_to_the_running_replicas(supervised_cluster):
 
 
 def test_strict_supervisor_rejects_missing_placement_targets():
+    """Verify that strict supervisor rejects missing placement targets."""
     with pytest.raises(ValueError, match="requires placements"):
         _SupervisorReplica(
             ["n0"],
@@ -160,26 +172,34 @@ def test_strict_supervisor_rejects_missing_placement_targets():
 
 
 def test_unresponsive_actor_is_killed_after_health_threshold(monkeypatch):
+    """Verify that unresponsive actor is killed after health threshold."""
     class HangingActor:
+        """Test actor whose status call remains unresponsive."""
         class StatusMethod:
+            """Simulates a remote status method that does not return."""
             def remote(self):
+                """Return a reference for invoking the simulated status method."""
                 return "status-ref"
 
         status = StatusMethod()
 
     class FakeRay:
+        """Provides a test double for fakeray."""
         registered = True
         killed = 0
 
         def get_actor(self, name, namespace=None):
+            """Return actor."""
             if self.registered:
                 return actor
             raise RuntimeError("actor is no longer registered")
 
         def get(self, ref, timeout=None):
+            """Return."""
             raise TimeoutError("actor status timed out")
 
         def kill(self, handle, no_restart=True):
+            """Mark the simulated actor as terminated."""
             assert handle is actor
             assert no_restart is True
             self.killed += 1

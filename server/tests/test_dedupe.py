@@ -1,7 +1,9 @@
+"""Tests dedupe behavior and its edge cases."""
 from server.ray_app.fsm import CalendarFSM
 
 
 def test_same_msg_id_is_applied_once():
+    """Verify that same msg id is applied once."""
     fsm = CalendarFSM()
     command = {
         "deployment_id": "dep1",

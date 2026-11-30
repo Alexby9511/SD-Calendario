@@ -15,12 +15,7 @@ class LogEntry:
 
 @dataclass(frozen=True)
 class PreVote:
-    """Candidate asks whether peers would vote in a prospective term.
-
-    ``prospective_term`` is the term the candidate would use if the pre-vote
-    succeeds. A voter must not change its current term or vote when handling
-    this message.
-    """
+    """Candidate asks whether peers would vote in a prospective term."""
 
     prospective_term: int
     candidate_id: str

@@ -1,3 +1,4 @@
+"""Tests ray raft behavior and its edge cases."""
 import json
 import uuid
 
@@ -13,11 +14,14 @@ from server.ray_app.raft_transport import RayTransport, actor_name
 
 @ray.remote
 class EchoActor:
+    """Ray test actor that echoes received messages."""
     def handle_message(self, message):
+        """Dispatch an incoming Raft message and return its response."""
         return message
 
 
 def request_command(index: int, title: str):
+    """Build a request command for the test cluster."""
     token = f"01J000000000000000000000{index:02d}"
     return {
         "deployment_id": "dep1",
@@ -35,11 +39,13 @@ def request_command(index: int, title: str):
 
 
 def snapshot_of(actor):
+    """Return the snapshot reported by the selected replica actor."""
     return json.loads(ray.get(actor.snapshot.remote()).decode("utf-8"))
 
 
 @pytest.fixture(scope="module")
 def ray_runtime():
+    """Start and stop the Ray runtime used by the integration tests."""
     initialized = ray.is_initialized()
     if not initialized:
         ray.init(num_cpus=1, include_dashboard=False, ignore_reinit_error=True)
@@ -50,6 +56,7 @@ def ray_runtime():
 
 @pytest.fixture
 def cluster(ray_runtime, tmp_path):
+    """Start a Ray-backed Raft cluster for integration tests."""
     namespace = f"sdcal-test-{uuid.uuid4().hex}"
     node_ids = [f"n{index}" for index in range(5)]
     db_paths = {node_id: str(tmp_path / f"{node_id}.db") for node_id in node_ids}
@@ -61,11 +68,13 @@ def cluster(ray_runtime, tmp_path):
 
 
 def test_actor_name_is_deterministic():
+    """Verify that actor name is deterministic."""
     assert actor_name("n3") == "sdcal-raft-n3"
     assert actor_name("n3", prefix="custom-") == "custom-n3"
 
 
 def test_ray_transport_reports_missing_actor(ray_runtime):
+    """Verify that ray transport reports missing actor."""
     transport = RayTransport(
         namespace=f"sdcal-missing-{uuid.uuid4().hex}", timeout=0.1
     )
@@ -74,6 +83,7 @@ def test_ray_transport_reports_missing_actor(ray_runtime):
 
 
 def test_ray_transport_unblocks_when_named_actor_reappears(ray_runtime):
+    """Verify that ray transport unblocks when named actor reappears."""
     namespace = f"sdcal-reappear-{uuid.uuid4().hex}"
     transport = RayTransport(
         namespace=namespace,
@@ -95,6 +105,7 @@ def test_ray_transport_unblocks_when_named_actor_reappears(ray_runtime):
 
 
 def test_ray_cluster_elects_leader_and_commits(cluster):
+    """Verify that ray cluster elects leader and commits."""
     namespace, actors = cluster
     ray.get(actors["n0"].start_election.remote())
 
@@ -128,6 +139,7 @@ def test_ray_cluster_elects_leader_and_commits(cluster):
 
 
 def test_ray_follower_rejects_propose(cluster):
+    """Verify that ray follower rejects propose."""
     _, actors = cluster
     ray.get(actors["n0"].start_election.remote())
     with pytest.raises(Exception) as exc_info:
@@ -136,11 +148,13 @@ def test_ray_follower_rejects_propose(cluster):
 
 
 def test_sync_rejects_invalid_cursor_before_ray_execution():
+    """Verify that sync rejects invalid cursor before ray execution."""
     with pytest.raises(ValueError, match="invalid_sync_cursor"):
         RaftCluster([]).sync(-1)
 
 
 def test_ray_lagging_replica_installs_snapshot(ray_runtime, tmp_path):
+    """Verify that ray lagging replica installs snapshot."""
     namespace = f"sdcal-test-{uuid.uuid4().hex}"
     node_ids = [f"n{index}" for index in range(5)]
     db_paths = {node_id: str(tmp_path / f"{node_id}.db") for node_id in node_ids}

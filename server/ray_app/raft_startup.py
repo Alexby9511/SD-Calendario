@@ -1,11 +1,4 @@
-"""Idempotent startup for detached, named Ray actors.
-
-Several API processes start at the same time and each tries to create the
-same replicas, tickers and supervisor. ``get_if_exists=True`` handles the
-normal case, but concurrent creators can still race: the losing handle
-reports ``ActorAlreadyExistsError`` on its first method call. In that case
-the winner is resolved by name and the bootstrap method is retried.
-"""
+"""Idempotent startup for detached, named Ray actors."""
 
 import time
 from typing import Any, Optional
@@ -40,12 +33,7 @@ def create_named_actor(
     attach_interval: float = 0.1,
     **options: Any,
 ) -> Any:
-    """Create a named actor, or attach to the existing one after a race.
-
-    ``start_method`` is called on the resulting handle. That call is what
-    usually surfaces the deferred ``ActorAlreadyExistsError`` from a losing
-    concurrent creation, so it is inside the retry.
-    """
+    """Create a named actor, or attach to the existing one after a race."""
     if ray is None:
         raise RuntimeError("raft: ray is not installed")
 
@@ -88,6 +76,7 @@ def create_named_actor(
 
 
 def _start(actor: Any, method: Optional[str], wait: bool) -> None:
+    """Start."""
     if method is None:
         return
     ref = getattr(actor, method).remote()

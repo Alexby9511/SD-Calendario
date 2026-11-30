@@ -1,3 +1,4 @@
+"""Tests raft node behavior and its edge cases."""
 import random
 
 import pytest
@@ -9,6 +10,7 @@ from server.ray_app.consensus.transport import InMemoryNetwork
 
 
 def cluster(size: int = 5, seed: int = 7):
+    """Create a test Raft cluster and its replicas."""
     clock = FakeClock()
     network = InMemoryNetwork()
     nodes = {}
@@ -28,10 +30,12 @@ def cluster(size: int = 5, seed: int = 7):
 
 
 def leaders(nodes):
+    """Return IDs of replicas currently reporting the leader role."""
     return [node for node in nodes.values() if node.role is Role.LEADER]
 
 
 def test_elects_a_single_leader():
+    """Verify that elects a single leader."""
     clock, _, nodes = cluster()
     clock.advance(1.0)
     nodes["n0"].tick()
@@ -42,6 +46,7 @@ def test_elects_a_single_leader():
 
 
 def test_only_one_leader_when_every_node_ticks():
+    """Verify that only one leader when every node ticks."""
     clock, _, nodes = cluster()
     clock.advance(1.0)
     for node in nodes.values():
@@ -50,6 +55,7 @@ def test_only_one_leader_when_every_node_ticks():
 
 
 def test_pre_candidate_without_quorum_does_not_change_term():
+    """Verify that pre candidate without quorum does not change term."""
     clock, network, nodes = cluster()
     for peer in ("n2", "n3", "n4"):
         network.cut("n0", peer)
@@ -60,6 +66,7 @@ def test_pre_candidate_without_quorum_does_not_change_term():
 
 
 def test_split_vote_is_resolved_after_healing():
+    """Verify that split vote is resolved after healing."""
     clock, network, nodes = cluster()
     ids = list(nodes)
     for left in range(len(ids)):
@@ -81,6 +88,7 @@ def test_split_vote_is_resolved_after_healing():
 
 
 def test_follower_elects_new_leader_after_leader_failure():
+    """Verify that follower elects new leader after leader failure."""
     clock, network, nodes = cluster()
     clock.advance(1.0)
     nodes["n0"].tick()
@@ -94,6 +102,7 @@ def test_follower_elects_new_leader_after_leader_failure():
 
 
 def test_stale_candidate_is_rejected():
+    """Verify that stale candidate is rejected."""
     _, _, nodes = cluster()
     follower = nodes["n0"]
     follower.log.append(LogEntry(index=1, term=2, command={"msg_id": "m1"}))
@@ -104,6 +113,7 @@ def test_stale_candidate_is_rejected():
 
 
 def test_voter_grants_once_per_term():
+    """Verify that voter grants once per term."""
     _, _, nodes = cluster()
     voter = nodes["n2"]
     first = voter.handle_request_vote(RequestVote(1, "n0", 0, 0))
@@ -113,6 +123,7 @@ def test_voter_grants_once_per_term():
 
 
 def test_leader_steps_down_on_higher_term():
+    """Verify that leader steps down on higher term."""
     clock, _, nodes = cluster()
     clock.advance(1.0)
     nodes["n0"].tick()
@@ -133,6 +144,7 @@ def test_leader_steps_down_on_higher_term():
 
 
 def test_heartbeat_keeps_followers_passive():
+    """Verify that heartbeat keeps followers passive."""
     clock, _, nodes = cluster()
     clock.advance(1.0)
     nodes["n0"].tick()
@@ -142,6 +154,7 @@ def test_heartbeat_keeps_followers_passive():
 
 
 def test_status_reports_election_state():
+    """Verify that status reports election state."""
     clock, _, nodes = cluster()
     clock.advance(1.0)
     nodes["n0"].tick()
@@ -152,26 +165,34 @@ def test_status_reports_election_state():
 
 
 class FailingStorage:
+    """Storage test double that simulates persistence failures."""
     def load_meta(self):
+        """Load meta."""
         return {}
 
     def save_meta(self, *args, **kwargs):
+        """Persist meta."""
         pass
 
     def load_log(self):
+        """Load log."""
         return []
 
     def save_log(self, *args, **kwargs):
+        """Persist log."""
         raise OSError("disk full")
 
     def save_snapshot(self, *args, **kwargs):
+        """Persist snapshot."""
         pass
 
     def load_snapshot(self):
+        """Load snapshot."""
         return None
 
 
 def test_failed_log_persistence_does_not_leave_a_phantom_entry():
+    """Verify that failed log persistence does not leave a phantom entry."""
     node = RaftNode(
         "n0",
         [],
@@ -189,6 +210,7 @@ def test_failed_log_persistence_does_not_leave_a_phantom_entry():
 
 
 def test_failed_replication_persistence_does_not_mutate_the_follower_log():
+    """Verify that failed replication persistence does not mutate the follower log."""
     node = RaftNode(
         "n0",
         [],
@@ -213,6 +235,7 @@ def test_failed_replication_persistence_does_not_mutate_the_follower_log():
 
 
 def test_failed_replication_persistence_keeps_the_previous_suffix():
+    """Verify that failed replication persistence keeps the previous suffix."""
     node = RaftNode(
         "n0",
         [],

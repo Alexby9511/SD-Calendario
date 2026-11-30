@@ -1,11 +1,4 @@
-"""Ray actor wrapper for one Raft replica.
-
-The actor owns the state machine, the SQLite storage and the ``RaftNode``.
-Ray serializes actor methods, so the node stays single-threaded. Incoming
-RPC handlers never send RPCs themselves; only ``tick``, ``start_election``,
-``propose`` and ``send_heartbeats`` do. That keeps request/response cycles
-from deadlocking two actors.
-"""
+"""Ray actor wrapper for one Raft replica."""
 
 import json
 import time
@@ -89,6 +82,7 @@ class RaftReplica:
         heartbeat_interval: float = DEFAULT_HEARTBEAT_INTERVAL,
         placement_key: Optional[str] = None,
     ) -> None:
+        """Initialize the instance and its required state."""
         self.state = state_factory()
         self.storage = SQLiteStorage(db_path)
         self.placement_key = placement_key
@@ -107,9 +101,11 @@ class RaftReplica:
         self._next_expiration_check = 0.0
 
     def handle_message(self, message: Any) -> Any:
+        """Dispatch an incoming Raft message and return its response."""
         return self.node.handle_message(message)
 
     def tick(self) -> None:
+        """Advance replica timers and perform any due leader work."""
         self.node.tick()
         now_monotonic = time.monotonic()
         if (
@@ -139,21 +135,27 @@ class RaftReplica:
         )
 
     def start_election(self) -> None:
+        """Start an election when this replica is eligible to become leader."""
         self.node.start_election()
 
     def send_heartbeats(self) -> None:
+        """Send heartbeat messages to the peer replicas."""
         self.node.send_heartbeats()
 
     def propose(self, command: Dict[str, Any]) -> Any:
+        """Propose a command to the Raft leader for replication and commit."""
         return self.node.propose(command)
 
     def take_snapshot(self) -> bool:
+        """Persist a snapshot and compact the covered log prefix."""
         return self.node.take_snapshot()
 
     def snapshot(self) -> bytes:
+        """Serialize the current state for durable snapshot storage."""
         return self.state.snapshot()
 
     def state_snapshot(self, include_log: bool = False) -> Dict[str, Any]:
+        """Return the replica state, optionally including its replicated log."""
         read_snapshot = getattr(self.state, "read_snapshot", None)
         if not include_log and callable(read_snapshot):
             return read_snapshot()
@@ -163,6 +165,7 @@ class RaftReplica:
         return snapshot
 
     def accounts_snapshot(self) -> Dict[str, Dict[str, str]]:
+        """Return the registered account credential records."""
         return self.state.accounts_snapshot()
 
     def availability(
@@ -172,6 +175,7 @@ class RaftReplica:
         end: Optional[str] = None,
         viewer: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Return the requested users' busy windows for the time range."""
         return self.state.availability(users, start, end, viewer)
 
     def conflicts(
@@ -181,6 +185,7 @@ class RaftReplica:
         end: str,
         exclude_uid: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Return events that overlap the requested time range."""
         return self.state.conflicts(user, start, end, exclude_uid)
 
     def sync(
@@ -190,9 +195,11 @@ class RaftReplica:
         user_id: Optional[str] = None,
         include_snapshot: bool = True,
     ) -> Dict[str, Any]:
+        """Return synchronization data after the supplied cursor."""
         return self.state.sync(since, limit, user_id, include_snapshot)
 
     def status(self) -> Dict[str, Any]:
+        """Return the current service or replica status."""
         status = self.node.status()
         status["placement_key"] = self.placement_key
         if ray is not None:
@@ -200,6 +207,7 @@ class RaftReplica:
         return status
 
     def close(self) -> None:
+        """Close the resources owned by this instance."""
         self.storage.close()
 
 
@@ -216,20 +224,7 @@ def start_raft_cluster(
     get_if_exists: bool = True,
     node_assignments: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Start one actor per node and return ``node_id -> actor handle``.
-
-    ``node_ids`` selects which actors to start; ``membership`` is the full
-    replica set used to build each peer list. That allows a test or a rolling
-    deployment to start a subset while the rest of the cluster knows about
-    every member.
-
-    Detached actors outlive the process that created them, so the replicas
-    keep serving when an API process dies. ``get_if_exists`` lets a second
-    API process attach to the replicas that already exist. When
-    ``node_assignments`` is provided, each actor is pinned to its assigned
-    Ray node so that its SQLite database remains node-local.
-
-    """
+    """Start one actor per node and return ``node_id -> actor handle``."""
     if ray is None or RaftActor is None:
         raise RuntimeError("raft: ray is not installed")
     started = list(node_ids)

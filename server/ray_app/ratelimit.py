@@ -1,9 +1,4 @@
-"""Small in-process rate limiter for the unauthenticated auth endpoints.
-
-Each API process keeps its own counters: this is a cheap defence against a
-single client burning CPU on PBKDF2 or flooding the Raft log with account
-registrations, not a cluster-wide quota.
-"""
+"""Small in-process rate limiter for the unauthenticated auth endpoints."""
 
 import os
 import threading
@@ -21,6 +16,7 @@ class SlidingWindowLimiter:
     def __init__(
         self, limit: int = DEFAULT_LIMIT, window_seconds: float = DEFAULT_WINDOW_SECONDS
     ) -> None:
+        """Initialize the instance and its required state."""
         if limit < 1:
             raise ValueError("rate limit must be at least 1")
         if window_seconds <= 0:
@@ -31,6 +27,7 @@ class SlidingWindowLimiter:
         self._lock = threading.Lock()
 
     def allow(self, key: str) -> bool:
+        """Check whether the key is still within its request limit."""
         now = time.monotonic()
         with self._lock:
             started, count = self._hits.get(key, (now, 0))
@@ -43,6 +40,7 @@ class SlidingWindowLimiter:
             return count <= self.limit
 
     def _prune(self, now: float) -> None:
+        """Remove expired keys and bound memory use when the key limit is exceeded."""
         expired = [
             key
             for key, (started, _count) in self._hits.items()
@@ -56,6 +54,7 @@ class SlidingWindowLimiter:
 
 
 def _positive_int(value: Optional[str], default: int) -> int:
+    """Parse a positive integer environment value or use the supplied default."""
     try:
         parsed = int(value) if value is not None else default
     except (TypeError, ValueError):
@@ -64,6 +63,7 @@ def _positive_int(value: Optional[str], default: int) -> int:
 
 
 def _positive_float(value: Optional[str], default: float) -> float:
+    """Parse a positive floating-point environment value or use the supplied default."""
     try:
         parsed = float(value) if value is not None else default
     except (TypeError, ValueError):
@@ -72,6 +72,7 @@ def _positive_float(value: Optional[str], default: float) -> float:
 
 
 def limiter_from_environment() -> SlidingWindowLimiter:
+    """Create a rate limiter from the configured environment values."""
     return SlidingWindowLimiter(
         limit=_positive_int(os.environ.get("SDCAL_AUTH_RATE_LIMIT"), DEFAULT_LIMIT),
         window_seconds=_positive_float(

@@ -14,6 +14,7 @@ REPLICAS = 5
 
 
 def fail(message: str) -> None:
+    """Report failure for."""
     raise SystemExit(f"FALLO: {message}")
 
 
@@ -34,6 +35,7 @@ APIS = env_count("SDCAL_APIS", 3)
 
 
 def docker(*args: str) -> str:
+    """Run a Docker command and report its result."""
     result = subprocess.run(
         ["docker", *args],
         check=False,
@@ -46,6 +48,7 @@ def docker(*args: str) -> str:
 
 
 def api_request(port: int, path: str, token: str | None = None) -> dict:
+    """Send an HTTP request to the calendar API and validate the response."""
     headers = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -58,6 +61,7 @@ def api_request(port: int, path: str, token: str | None = None) -> dict:
 
 
 def main() -> None:
+    """Run the configured cluster and API verification checks."""
     names = ["ray-head"]
     names.extend(f"ray-worker-{index}" for index in range(1, WORKERS + 1))
     names.extend(f"sdcal-api-{index}" for index in range(1, APIS + 1))

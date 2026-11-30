@@ -1,3 +1,4 @@
+"""Tests raft pre vote behavior and its edge cases."""
 import random
 
 from server.ray_app.consensus.clock import FakeClock
@@ -8,6 +9,7 @@ from server.ray_app.consensus.transport import InMemoryNetwork
 
 
 def cluster(size: int = 5):
+    """Create a test cluster with the specified replica configuration."""
     clock = FakeClock()
     network = InMemoryNetwork()
     nodes = {}
@@ -29,6 +31,7 @@ def cluster(size: int = 5):
 
 
 def elect_leader(clock, nodes, leader_id: str = "n0"):
+    """Elect leader."""
     clock.advance(1.0)
     nodes[leader_id].tick()
     assert nodes[leader_id].role is Role.LEADER
@@ -36,6 +39,7 @@ def elect_leader(clock, nodes, leader_id: str = "n0"):
 
 
 def send_heartbeat(node, term: int = 1, leader_id: str = "n0"):
+    """Send heartbeat."""
     return node.handle_append_entries(
         AppendEntries(
             term=term,
@@ -49,6 +53,7 @@ def send_heartbeat(node, term: int = 1, leader_id: str = "n0"):
 
 
 def replace_with_restarted_node(network, nodes, node_id, term, path):
+    """Replace a replica with a restarted node in the test cluster."""
     network.unregister(node_id)
     storage = SQLiteStorage(path)
     storage.save_meta(term, "n0")
@@ -69,6 +74,7 @@ def replace_with_restarted_node(network, nodes, node_id, term, path):
 
 
 def test_pre_vote_quorum_is_required_before_incrementing_term():
+    """Verify that pre vote quorum is required before incrementing term."""
     clock, network, nodes = cluster()
     for peer in ("n2", "n3", "n4"):
         network.cut("n0", peer)
@@ -89,6 +95,7 @@ def test_pre_vote_quorum_is_required_before_incrementing_term():
 
 
 def test_pre_vote_does_not_mutate_voter_term_or_vote():
+    """Verify that pre vote does not mutate voter term or vote."""
     _, _, nodes = cluster()
     voter = nodes["n1"]
     voter.current_term = 4
@@ -109,6 +116,7 @@ def test_pre_vote_does_not_mutate_voter_term_or_vote():
 
 
 def test_voter_refuses_pre_vote_during_the_leader_lease():
+    """Verify that voter refuses pre vote during the leader lease."""
     clock, _, nodes = cluster()
     elect_leader(clock, nodes)
     follower = nodes["n1"]
@@ -128,6 +136,7 @@ def test_voter_refuses_pre_vote_during_the_leader_lease():
 
 
 def test_leader_refuses_pre_vote():
+    """Verify that leader refuses pre vote."""
     clock, _, nodes = cluster()
     leader = elect_leader(clock, nodes)
 
@@ -145,6 +154,7 @@ def test_leader_refuses_pre_vote():
 
 
 def test_pre_vote_requires_an_up_to_date_candidate_log():
+    """Verify that pre vote requires an up to date candidate log."""
     _, _, nodes = cluster()
     voter = nodes["n1"]
     voter.log.append(LogEntry(index=1, term=2, command={"msg_id": "m1"}))
@@ -162,6 +172,7 @@ def test_pre_vote_requires_an_up_to_date_candidate_log():
 
 
 def test_isolated_replica_does_not_depose_a_healthy_leader():
+    """Verify that isolated replica does not depose a healthy leader."""
     clock, network, nodes = cluster()
     leader = elect_leader(clock, nodes)
     for peer in ("n1", "n3", "n4"):
@@ -177,6 +188,7 @@ def test_isolated_replica_does_not_depose_a_healthy_leader():
 
 
 def test_restarted_replica_does_not_depose_a_healthy_leader(tmp_path):
+    """Verify that restarted replica does not depose a healthy leader."""
     clock, network, nodes = cluster()
     leader = elect_leader(clock, nodes)
     restarted, storage = replace_with_restarted_node(
@@ -199,6 +211,7 @@ def test_restarted_replica_does_not_depose_a_healthy_leader(tmp_path):
 def test_restarted_replica_with_a_higher_term_does_not_depose_a_healthy_leader(
     tmp_path,
 ):
+    """Verify that restarted replica with a higher term does not depose a healthy leader."""
     clock, network, nodes = cluster()
     leader = elect_leader(clock, nodes)
     restarted, storage = replace_with_restarted_node(

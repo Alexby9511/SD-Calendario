@@ -1,8 +1,4 @@
-"""Cluster-level operations over the Raft replicas.
-
-The API talks to a cluster, not to a single replica: it needs to find the
-current leader, forward writes to it and aggregate the state of every replica.
-"""
+"""Cluster-level operations over the Raft replicas."""
 
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -50,6 +46,7 @@ class RaftCluster:
         timeout: float = 3.0,
         actor_prefix: str = DEFAULT_ACTOR_PREFIX,
     ) -> None:
+        """Initialize the cluster handle with its replicas and actor settings."""
         if isinstance(replicas, dict):
             self.node_ids: List[str] = list(replicas)
         elif replicas is None:
@@ -61,11 +58,7 @@ class RaftCluster:
         self.actor_prefix = actor_prefix
 
     def actor(self, node_id: str) -> Any:
-        """Resolve the actor of a replica by name.
-
-        The handle is looked up on every call, so the cluster follows a
-        replica that the supervisor recreated after a crash.
-        """
+        """Resolve the actor of a replica by name."""
         return ray.get_actor(
             actor_name(node_id, self.actor_prefix),
             namespace=self.namespace,
@@ -97,12 +90,7 @@ class RaftCluster:
         return max(candidates)[1]
 
     def propose(self, command: Dict[str, Any], attempts: int = 3) -> Any:
-        """Forward a command to the leader and return its result.
-
-        Returns ``None`` when the leader could not commit the command, which
-        means there was no quorum. Raises :class:`NoLeaderError` when no
-        replica is willing to lead.
-        """
+        """Forward a command to the leader and return its result."""
         last_error: Optional[Exception] = None
         for _ in range(attempts):
             leader_id = self.leader()
@@ -150,12 +138,7 @@ class RaftCluster:
         }
 
     def call_leader(self, method: str, *args: Any, attempts: int = 3) -> Any:
-        """Call a read-only method on the current leader.
-
-        The leader can die between discovery and the call, so a missing actor
-        or a dead actor is retried and finally reported as
-        :class:`NoLeaderError` instead of surfacing as a 500 from the API.
-        """
+        """Call a read-only method on the current leader."""
         last_error: Optional[Exception] = None
         for _ in range(attempts):
             leader_id = self.leader()
@@ -192,6 +175,7 @@ class RaftCluster:
         end: Optional[str] = None,
         viewer: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Return the requested users' busy windows for the time range."""
         snapshot = self.snapshot()
         selected = users if users else sorted(
             set(snapshot.get("busy", {}))
@@ -239,6 +223,7 @@ class RaftCluster:
         end: str,
         exclude_uid: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Return events that overlap the requested time range."""
         snapshot_ref = ray.put(self.snapshot())
         return ray.get(
             calendar_query_task.remote(
@@ -254,6 +239,7 @@ class RaftCluster:
         user_id: Optional[str] = None,
         include_snapshot: bool = True,
     ) -> Dict[str, Any]:
+        """Return synchronization data after the supplied cursor."""
         if (
             not isinstance(limit, int)
             or isinstance(limit, bool)

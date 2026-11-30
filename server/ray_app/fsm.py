@@ -1,3 +1,4 @@
+"""Implements deterministic calendar commands, visibility, synchronization, and queries."""
 import copy
 import re
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ _OWNER_ONLY_EVENT_FIELDS = ("visibility", "availability", "privacy", "hide_from_
 
 
 def _without_owner_only_event_fields(value: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove event fields that only the owner is allowed to see."""
     for field in _OWNER_ONLY_EVENT_FIELDS:
         value.pop(field, None)
     payload = value.get("payload")
@@ -25,6 +27,7 @@ def _without_owner_only_event_fields(value: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def event_view_for_user(event: Dict[str, Any], user_id: str) -> Dict[str, Any]:
+    """Build the event representation visible to the specified user."""
     view = copy.deepcopy(event)
     if event.get("organizer") != user_id:
         _without_owner_only_event_fields(view)
@@ -35,6 +38,7 @@ def event_calendar_shares(
     event: Dict[str, Any],
     calendar_shares: Dict[str, Dict[str, Dict[str, Any]]],
 ) -> List[Dict[str, Any]]:
+    """Find calendar shares that grant access to the event."""
     owner_shares = calendar_shares.get(event.get("organizer"), {})
     if not isinstance(owner_shares, dict):
         return []
@@ -53,6 +57,7 @@ def event_calendar_shares(
 def command_view_for_user(
     command: Dict[str, Any], event: Dict[str, Any], user_id: str
 ) -> Dict[str, Any]:
+    """Build a user-specific command view with private fields redacted."""
     view = copy.deepcopy(command)
     if event.get("organizer") != user_id:
         _without_owner_only_event_fields(view)
@@ -63,6 +68,7 @@ class CalendarFSM:
     """Deterministic, in-memory state machine. No clocks or randomness."""
 
     def __init__(self) -> None:
+        """Initialize the instance and its required state."""
         self.accounts: Dict[str, Dict[str, str]] = {}
         self.events: Dict[str, Dict[str, Any]] = {}
         self.attendance: Dict[str, Dict[str, str]] = {}
@@ -74,6 +80,7 @@ class CalendarFSM:
         self.applied_index = 0
 
     def apply(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Apply a command and return its result."""
         if data.get("internal_type") == "REGISTER_ACCOUNT":
             return self._register_account(data)
 
@@ -153,12 +160,14 @@ class CalendarFSM:
         }
 
     def _append_history(self, entry: Dict[str, Any]) -> None:
+        """Append history."""
         self.log.append(entry)
         overflow = len(self.log) - MAX_HISTORY_ENTRIES
         if overflow > 0:
             del self.log[:overflow]
 
     def _register_account(self, command: Dict[str, Any]) -> Dict[str, Any]:
+        """Register account."""
         user_id = command.get("user_id")
         password_salt = command.get("password_salt")
         password_hash = command.get("password_hash")
@@ -207,6 +216,7 @@ class CalendarFSM:
         }
 
     def _request(self, envelope: Envelope) -> Dict[str, Any]:
+        """Create a calendar request after validating participants and event details."""
         uid = envelope.uid
         existing = self.events.get(uid)
         try:
@@ -280,6 +290,7 @@ class CalendarFSM:
         return {"ok": True, "uid": uid, "state": existing["state"]}
 
     def _reply(self, envelope: Envelope) -> Dict[str, Any]:
+        """Apply an attendee reply to a calendar request."""
         event = self.events.get(envelope.uid)
         if event is None:
             return {"code": 409, "reason": "unknown_event"}
@@ -311,6 +322,7 @@ class CalendarFSM:
         return {"ok": True, "uid": envelope.uid, "partstat": response}
 
     def _counter(self, envelope: Envelope) -> Dict[str, Any]:
+        """Record a proposed alternative time for a calendar event."""
         event = self.events.get(envelope.uid)
         if event is None:
             return {"code": 409, "reason": "unknown_event"}
@@ -339,6 +351,7 @@ class CalendarFSM:
         return {"ok": True, "uid": envelope.uid, "counter": envelope.payload}
 
     def _decline_counter(self, envelope: Envelope) -> Dict[str, Any]:
+        """Remove the selected alternative-time proposal from an event."""
         event = self.events.get(envelope.uid)
         if event is None:
             return {"code": 409, "reason": "unknown_event"}
@@ -363,6 +376,7 @@ class CalendarFSM:
         }
 
     def _reanchor(self, envelope: Envelope) -> Dict[str, Any]:
+        """Apply an accepted alternative time and update the event state."""
         event = self.events.get(envelope.uid)
         if event is None:
             return {"code": 409, "reason": "unknown_event"}
@@ -405,6 +419,7 @@ class CalendarFSM:
         }
 
     def _evaluate(self, envelope: Envelope) -> Dict[str, Any]:
+        """Expire outdated event proposals and update the calendar state."""
         if envelope.sender_id != SYSTEM_USER_ID:
             return {"code": 403, "reason": "system_command_only"}
         now = self._parse_datetime(envelope.payload.get("now"))
@@ -425,6 +440,7 @@ class CalendarFSM:
         return {"ok": True, "type": "EVALUATE", "expired": expired}
 
     def has_expired_events(self, now: str) -> bool:
+        """Report whether any calendar events have expired."""
         evaluated_at = self._parse_datetime(now)
         if evaluated_at is None:
             return False
@@ -437,6 +453,7 @@ class CalendarFSM:
         )
 
     def _close_poll(self, envelope: Envelope) -> Dict[str, Any]:
+        """Close poll."""
         event = self.events.get(envelope.uid)
         if event is None:
             return {"code": 409, "reason": "unknown_event"}
@@ -458,6 +475,7 @@ class CalendarFSM:
         return {"ok": True, "uid": envelope.uid, "state": event["state"]}
 
     def _reopen(self, envelope: Envelope) -> Dict[str, Any]:
+        """Reopen an event poll and reset its confirmation state."""
         event = self.events.get(envelope.uid)
         if event is None:
             return {"code": 409, "reason": "unknown_event"}
@@ -477,6 +495,7 @@ class CalendarFSM:
         return {"ok": True, "uid": envelope.uid, "state": "PROPOSED"}
 
     def _confirmation_reached(self, event: Dict[str, Any]) -> bool:
+        """Check whether the event has reached its required confirmation threshold."""
         participants = event["participants"]
         rule = str(event["payload"].get("confirmation_rule", "ALL")).upper()
         if rule == "ORGANIZER":
@@ -496,6 +515,7 @@ class CalendarFSM:
         return bool(participants) and accepted >= required
 
     def _confirmation_is_possible(self, event: Dict[str, Any]) -> bool:
+        """Check whether the event can still reach its confirmation threshold."""
         participants = event["participants"]
         rule = str(event["payload"].get("confirmation_rule", "ALL")).upper()
         if rule == "ORGANIZER":
@@ -514,6 +534,7 @@ class CalendarFSM:
         return accepted + unanswered >= required
 
     def _cancel(self, envelope: Envelope) -> Dict[str, Any]:
+        """Cancel an event and update its related calendar state."""
         event = self.events.get(envelope.uid)
         if event is None:
             return {"code": 409, "reason": "unknown_event"}
@@ -532,6 +553,7 @@ class CalendarFSM:
     def _next_event_sequence(
         event: Dict[str, Any], sequence: int
     ) -> Optional[Dict[str, Any]]:
+        """Determine the next valid sequence number for an event."""
         current = event["sequence"]
         if sequence <= current:
             return {"code": 409, "reason": "stale_sequence"}
@@ -540,6 +562,7 @@ class CalendarFSM:
         return None
 
     def _busy_update(self, envelope: Envelope) -> Dict[str, Any]:
+        """Apply a participant busy-window update to the calendar state."""
         pub_seq = envelope.payload.get("pub_seq")
         if not isinstance(pub_seq, int) or isinstance(pub_seq, bool) or pub_seq < 1:
             return {"code": 422, "reason": "invalid_pub_seq"}
@@ -564,6 +587,7 @@ class CalendarFSM:
         return {"ok": True, "pub_seq": pub_seq}
 
     def _share_calendar(self, envelope: Envelope) -> Dict[str, Any]:
+        """Create or update calendar sharing permissions."""
         calendar = envelope.payload.get("calendar")
         users = envelope.payload.get("users")
         permission = envelope.payload.get("permission")
@@ -603,6 +627,7 @@ class CalendarFSM:
         end: Optional[str] = None,
         viewer: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Return the requested users' busy windows for the time range."""
         if (start is None) != (end is None):
             raise ValueError("availability_requires_start_and_end")
         if start is not None and end is not None and not self._valid_window(start, end):
@@ -631,6 +656,7 @@ class CalendarFSM:
     def conflicts(
         self, user: str, start: str, end: str, exclude_uid: Optional[str] = None
     ) -> Dict[str, Any]:
+        """Return events that overlap the requested time range."""
         if not self._valid_window(start, end):
             raise ValueError("invalid_window")
         matches = []
@@ -665,6 +691,7 @@ class CalendarFSM:
         return {"user": user, "conflicts": matches, "as_of": self.applied_index}
 
     def sync(self, since: int = 0, limit: int = 100) -> Dict[str, Any]:
+        """Return synchronization data after the supplied cursor."""
         if (
             not isinstance(limit, int)
             or isinstance(limit, bool)
@@ -694,6 +721,7 @@ class CalendarFSM:
         limit: int = 100,
         include_snapshot: bool = True,
     ) -> Dict[str, Any]:
+        """Synchronize for."""
         page = self.sync(since, limit)
         # The cursor must be inside the retained history. A trimmed window and a
         # snapshot restore (which leaves the log empty) both break incremental
@@ -759,6 +787,7 @@ class CalendarFSM:
 
     @staticmethod
     def _participants(value: Any) -> List[str]:
+        """Return the normalized participant IDs for an event."""
         if not isinstance(value, list):
             raise ValueError("participants_must_be_a_list")
         participants = []
@@ -773,6 +802,7 @@ class CalendarFSM:
     def _has_conflict(
         self, user: str, payload: Dict[str, Any], exclude_uid: Optional[str] = None
     ) -> bool:
+        """Check whether the user has a conflicting event in the requested time range."""
         start, end = payload.get("start"), payload.get("end")
         if not isinstance(start, str) or not isinstance(end, str):
             return False
@@ -785,6 +815,7 @@ class CalendarFSM:
         end: Optional[str],
         viewer: Optional[str] = None,
     ) -> bool:
+        """Determine whether the event blocks the user's availability."""
         can_view_busy_windows = (
             viewer is None
             or viewer == user
@@ -824,6 +855,7 @@ class CalendarFSM:
         default_visibility: str = "private",
         default_participants: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
+        """Build the event data stored by the state machine."""
         if not isinstance(value, dict):
             raise ValueError("event_payload_must_be_an_object")
         payload = copy.deepcopy(value)
@@ -879,6 +911,7 @@ class CalendarFSM:
 
     @staticmethod
     def _parse_datetime(value: Any) -> Optional[datetime]:
+        """Parse datetime."""
         if not isinstance(value, str):
             return None
         normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
@@ -892,6 +925,7 @@ class CalendarFSM:
 
     @classmethod
     def _valid_window(cls, start: Any, end: Any) -> bool:
+        """Check that a time range has valid, ordered endpoints."""
         parsed_start = cls._parse_datetime(start)
         parsed_end = cls._parse_datetime(end)
         return (
@@ -902,6 +936,7 @@ class CalendarFSM:
 
     @staticmethod
     def _overlaps(start: Any, end: Any, other_start: Any, other_end: Any) -> bool:
+        """Check whether two time ranges overlap."""
         parsed = [
             CalendarFSM._parse_datetime(value)
             for value in (start, end, other_start, other_end)
@@ -913,11 +948,13 @@ class CalendarFSM:
 
     @staticmethod
     def _event_involves(event: Dict[str, Any], user: str) -> bool:
+        """Check whether the user organizes or participates in the event."""
         return event["organizer"] == user or user in event.get("participants", [])
 
     def _event_is_busy_for(
         self, event: Dict[str, Any], user: str, viewer: Optional[str] = None
     ) -> bool:
+        """Check whether the event blocks availability for the specified user."""
         if event["state"] in ("CANCELLED", "EXPIRED", "NOT_CONFIRMED"):
             return False
         if (
@@ -957,6 +994,7 @@ class CalendarFSM:
         )
 
     def _can_view_freebusy(self, owner: str, viewer: str) -> bool:
+        """Check whether the user may view another calendar's free-busy data."""
         if owner == viewer:
             return True
         return any(
@@ -966,12 +1004,14 @@ class CalendarFSM:
         )
 
     def _can_view_command(self, command: Dict[str, Any], user_id: str) -> bool:
+        """Check whether the user may see the command and its details."""
         event = self.events.get(command.get("uid"))
         if event is None:
             return False
         return self._can_view_event(event, user_id)
 
     def _can_view_event(self, event: Dict[str, Any], user_id: str) -> bool:
+        """Check whether the user may view the event."""
         if event.get("visibility", "private") == "public" or self._event_involves(
             event, user_id
         ):
@@ -985,6 +1025,7 @@ class CalendarFSM:
         )
 
     def _can_edit_event(self, event: Dict[str, Any], user_id: str) -> bool:
+        """Check whether the user may edit the event."""
         if event["organizer"] == user_id:
             return True
         return bool(
@@ -996,6 +1037,7 @@ class CalendarFSM:
         )
 
     def _shares_for(self, user_id: str) -> List[Dict[str, Any]]:
+        """Return the calendar shares applicable to the event."""
         return [
             {
                 "owner": owner,
@@ -1011,12 +1053,7 @@ class CalendarFSM:
         ]
 
     def snapshot(self, include_log: bool = False) -> Dict[str, Any]:
-        """Serialize the state machine for replication.
-
-        The sync history is intentionally excluded: it is bounded and
-        disposable, and including it made every snapshot O(total commands).
-        ``from_snapshot`` still accepts older snapshots that carry ``log``.
-        """
+        """Serialize the state machine for replication."""
         snapshot = {
             "accounts": copy.deepcopy(self.accounts),
             "events": copy.deepcopy(self.events),
@@ -1043,10 +1080,12 @@ class CalendarFSM:
         }
 
     def accounts_snapshot(self) -> Dict[str, Dict[str, str]]:
+        """Return the registered account credential records."""
         return copy.deepcopy(self.accounts)
 
     @classmethod
     def from_snapshot(cls, snapshot: Dict[str, Any]) -> "CalendarFSM":
+        """Restore a calendar state machine from its serialized snapshot."""
         fsm = cls()
         fsm.accounts = copy.deepcopy(snapshot.get("accounts", {}))
         fsm.events = copy.deepcopy(snapshot.get("events", {}))

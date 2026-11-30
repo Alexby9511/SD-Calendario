@@ -1,9 +1,11 @@
+"""Tests sdcald behavior and its edge cases."""
 from server.cmd.sdcald import _scan_existing_raft_db_indices
 from server.ray_app.consensus.messages import LogEntry
 from server.ray_app.consensus.storage import SQLiteStorage
 
 
 def test_scan_existing_raft_databases_prefers_the_latest_replica_state(tmp_path):
+    """Verify that scan existing raft databases prefers the latest replica state."""
     database = tmp_path / "n0.db"
     storage = SQLiteStorage(database)
     try:

@@ -1,8 +1,4 @@
-"""Transport abstraction for Raft RPCs.
-
-The in-memory network keeps the consensus core independent from Ray and lets
-tests drop, delay or partition messages deterministically.
-"""
+"""Transport abstraction for Raft RPCs."""
 
 from typing import Any, Callable, Dict, Iterable, Optional, Set, Tuple
 
@@ -15,18 +11,22 @@ class InMemoryNetwork:
     """Synchronous message bus with controllable cuts between nodes."""
 
     def __init__(self) -> None:
+        """Initialize the instance and its required state."""
         self._handlers: Dict[str, Callable[[Any], Any]] = {}
         self._cuts: Set[Tuple[str, str]] = set()
 
     def register(self, node_id: str, handler: Callable[[Any], Any]) -> None:
+        """Register the handler or identity for the requested operation."""
         if node_id in self._handlers:
             raise ValueError(f"raft: node {node_id!r} already registered")
         self._handlers[node_id] = handler
 
     def unregister(self, node_id: str) -> None:
+        """Remove the handler or identity registered for the requested operation."""
         self._handlers.pop(node_id, None)
 
     def nodes(self) -> Iterable[str]:
+        """Return the IDs of nodes currently registered with the network."""
         return tuple(self._handlers)
 
     def send(self, source: str, target: str, message: Any) -> Any:
@@ -52,4 +52,5 @@ class InMemoryNetwork:
         self._cuts.discard((b, a))
 
     def _blocked(self, source: str, target: str) -> bool:
+        """Check whether the network is blocking messages between the nodes."""
         return (source, target) in self._cuts
