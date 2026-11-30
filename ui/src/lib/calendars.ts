@@ -1,4 +1,4 @@
-import type { CustomCalendar, GroupEvent } from "../types/protocol";
+import type { CalendarShare, CustomCalendar, GroupEvent } from "../types/protocol";
 
 export function eventCustomCalendarId(event: GroupEvent, customCalendars: CustomCalendar[]) {
   const calendarId = event.payload.calendar_id;
@@ -29,6 +29,7 @@ export function isEventVisibleToUser(
   event: GroupEvent,
   currentUser: string,
   visibleUsers: string[],
+  calendarShares: CalendarShare[],
   attendance: Record<string, Record<string, string>>
 ) {
   const response = attendance[event.uid]?.[currentUser];
@@ -42,5 +43,13 @@ export function isEventVisibleToUser(
   }
   return event.organizer === currentUser
     || event.participants.includes(currentUser)
-    || visibleUsers.includes(event.organizer);
+    || (
+      visibleUsers.includes(event.organizer)
+      && calendarShares.some((share) =>
+        share.owner === event.organizer
+        && share.users.includes(currentUser)
+        && share.calendar === (event.payload.calendar_id ?? event.kind)
+        && (share.permission === "details" || share.permission === "edit")
+      )
+    );
 }

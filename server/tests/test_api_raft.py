@@ -166,6 +166,56 @@ def test_registration_and_login_use_the_replicated_account_state(client):
     assert signed_in.json()["user_id"] == "cluster_user"
 
 
+def test_participant_validation_only_accepts_registered_users(client):
+    api.set_cluster(FakeCluster())
+
+    registered = client.post(
+        "/v1/users/validate", json={"user_id": "bob"}, headers=headers()
+    )
+    unknown = client.post(
+        "/v1/users/validate", json={"user_id": "not_registered"}, headers=headers()
+    )
+
+    assert registered.status_code == 200
+    assert registered.json() == {"exists": True}
+    assert unknown.status_code == 200
+    assert unknown.json() == {"exists": False}
+
+
+def test_participant_validation_accepts_registered_account(client):
+    cluster = FakeCluster()
+    cluster.accounts["alvaro"] = {
+        "password_salt": "a" * 32,
+        "password_hash": "b" * 64,
+    }
+    api.set_cluster(cluster)
+
+    response = client.post(
+        "/v1/users/validate", json={"user_id": "alvaro"}, headers=headers()
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"exists": True}
+
+
+def test_group_command_rejects_unregistered_participants(client):
+    cluster = FakeCluster(
+        result={"code": 200, "deduplicated": False, "applied_index": 1, "result": {}}
+    )
+    api.set_cluster(cluster)
+    group_command = command()
+    group_command["payload"] = {
+        "kind": "group",
+        "participants": [{"user_id": "not_registered", "role": "REQUIRED"}],
+    }
+
+    response = client.post("/v1/commands", json=group_command, headers=headers())
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["reason"] == "participant_not_registered"
+    assert cluster.proposed == []
+
+
 def test_command_without_leader_returns_503(client):
     api.set_cluster(FakeCluster(error=NoLeaderError("raft: no leader available")))
 

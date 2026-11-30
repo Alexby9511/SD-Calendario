@@ -10,7 +10,7 @@ import { DistributedInspector } from "./components/DistributedInspector";
 import { ulid } from "./lib/canonical";
 import { ensureDeviceKeys, keyIdFor, signEnvelope } from "./lib/crypto";
 import { getCursor, getOutbox, advanceCursor, enqueue, updateOutbox } from "./lib/outbox";
-import { applyCommand, availability, getStatus, sync as syncServer, validateSession } from "./lib/api";
+import { applyCommand, availability, getStatus, sync as syncServer, validateSession, validateUser } from "./lib/api";
 import { isEventCalendarVisible, isEventVisibleToUser } from "./lib/calendars";
 import { getSharedCalendarColors } from "./lib/sharedCalendarColors";
 import { loadCustomCalendars, saveCustomCalendars } from "./lib/customCalendars";
@@ -183,8 +183,10 @@ function CalendarApp({ user, token, onLogout }: CalendarAppProps) {
   );
   const personalEvents = useMemo(() => events.filter((event) => event.kind === "personal"), [events]);
   const accessibleEvents = useMemo(
-    () => events.filter((event) => isEventVisibleToUser(event, user, selectedFriendUsers, attendance)),
-    [events, user, selectedFriendUsers, attendance]
+    () => events.filter((event) =>
+      isEventVisibleToUser(event, user, selectedFriendUsers, calendarShares, attendance)
+    ),
+    [events, user, selectedFriendUsers, calendarShares, attendance]
   );
   const visibleEvents = useMemo(
     () => accessibleEvents.filter((event) =>
@@ -309,6 +311,11 @@ function CalendarApp({ user, token, onLogout }: CalendarAppProps) {
     if (!token) throw new Error("Configura el token Bearer de este usuario");
     const result = await availability(users, token, start, end);
     return result.users;
+  }, [token]);
+
+  const checkParticipant = useCallback((participant: string) => {
+    if (!token) throw new Error("Inicia sesión para verificar participantes.");
+    return validateUser(participant, token);
   }, [token]);
 
   const title = date.toLocaleDateString("es", { month: "long", year: "numeric" });
@@ -771,6 +778,7 @@ function CalendarApp({ user, token, onLogout }: CalendarAppProps) {
           onCreate={openCreate} onSelectEvent={setDetailEvent}
           showCancelled={showCancelled} onShowCancelled={setShowCancelled} view={view}
           currentUser={user} friendUsers={friendUsers} shareUsers={shareUsers} sharedCalendarColors={sharedCalendarColors} shares={calendarShares}
+          validateUser={checkParticipant}
           onSaveCalendarShare={saveCalendarShare}
           customCalendars={customCalendars}
           onAddCustomCalendar={addCustomCalendar}
@@ -809,7 +817,7 @@ function CalendarApp({ user, token, onLogout }: CalendarAppProps) {
       </div>
       <DistributedInspector open={inspectorOpen} outbox={outbox} entries={entries} cursor={cursor}
         onToggle={() => setInspectorOpen((open) => !open)} />
-      <EventModal open={createOpen} initialMode={createMode} initialStart={createRange?.start} initialEnd={createRange?.end} user={user} customCalendars={customCalendars} availability={availabilityMap} checkAvailability={checkAvailability} editingEvent={editingEvent}
+      <EventModal open={createOpen} initialMode={createMode} initialStart={createRange?.start} initialEnd={createRange?.end} user={user} customCalendars={customCalendars} availability={availabilityMap} checkAvailability={checkAvailability} validateParticipant={checkParticipant} editingEvent={editingEvent}
         onClose={() => { setCreateOpen(false); setEditingEvent(null); }} onSavePersonal={savePersonal} onSaveGroup={saveGroup} />
       <EventDetailModal event={currentDetailEvent} attendance={currentDetailEvent ? attendance[currentDetailEvent.uid] ?? {} : {}}
         counters={currentDetailEvent ? counters[currentDetailEvent.uid] ?? {} : {}}

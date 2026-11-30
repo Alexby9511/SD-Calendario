@@ -11,6 +11,7 @@ from server.ray_app.raft_placement import (
     placement_options,
     placement_target_alive,
     plan_node_placement,
+    stable_worker_resources,
 )
 
 
@@ -103,6 +104,84 @@ def test_node_with_a_unique_resource_is_placed_by_resource():
     assert placement_options("resource:sdcal-node-1") == {
         "resources": {"sdcal-node-1": 0.001}
     }
+
+
+def test_replica_placement_stays_on_the_same_persistent_worker_after_restart():
+    before_restart = [
+        node_info("ray-a", resources={"sdcal-node-2": 1.0}),
+        node_info("ray-z", resources={"sdcal-node-1": 1.0}),
+    ]
+    after_restart = [
+        node_info("ray-a", resources={"sdcal-node-1": 1.0}),
+        node_info("ray-z", resources={"sdcal-node-2": 1.0}),
+    ]
+
+    before = plan_node_placement(
+        ["n0", "n1"], PLACEMENT_STRICT, before_restart
+    )
+    after = plan_node_placement(
+        ["n0", "n1"], PLACEMENT_STRICT, after_restart
+    )
+
+    assert before == after == {
+        "n0": "resource:sdcal-node-1",
+        "n1": "resource:sdcal-node-2",
+    }
+
+
+def test_existing_database_locations_override_new_ray_node_order():
+    nodes = [
+        node_info("ray-a", resources={"sdcal-node-1": 1.0}),
+        node_info("ray-z", resources={"sdcal-node-2": 1.0}),
+    ]
+
+    assignments = plan_node_placement(
+        ["n0", "n1"],
+        PLACEMENT_STRICT,
+        nodes,
+        existing_placements={
+            "n0": "resource:sdcal-node-2",
+            "n1": "resource:sdcal-node-1",
+        },
+    )
+
+    assert assignments == {
+        "n0": "resource:sdcal-node-2",
+        "n1": "resource:sdcal-node-1",
+    }
+
+
+def test_existing_database_on_an_unselected_worker_keeps_its_placement():
+    nodes = [
+        node_info("ray-a", resources={"sdcal-node-1": 1.0}),
+        node_info("ray-b", resources={"sdcal-node-2": 1.0}),
+        node_info("ray-c", resources={"sdcal-node-3": 1.0}),
+    ]
+
+    assignments = plan_node_placement(
+        ["n0", "n1"],
+        PLACEMENT_STRICT,
+        nodes,
+        existing_placements={"n0": "resource:sdcal-node-3"},
+    )
+
+    assert assignments == {
+        "n0": "resource:sdcal-node-3",
+        "n1": "resource:sdcal-node-1",
+    }
+
+
+def test_stable_worker_resources_excludes_the_head_and_sorts_names():
+    nodes = [
+        node_info("worker-b", resources={"sdcal-node-2": 1.0}),
+        node_info("head", head=True, resources={"sdcal-node-head": 1.0}),
+        node_info("worker-a", resources={"sdcal-node-1": 1.0}),
+    ]
+
+    assert stable_worker_resources(nodes) == [
+        "sdcal-node-1",
+        "sdcal-node-2",
+    ]
 
 
 def test_shared_resource_falls_back_to_the_ray_node_id():

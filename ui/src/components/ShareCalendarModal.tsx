@@ -10,6 +10,7 @@ interface Props {
   users: string[];
   initialUsers: string[];
   initialPermission: CalendarSharePermission;
+  validateUser: (user: string) => Promise<boolean>;
   onClose: () => void;
   onSave: (users: string[], permission: CalendarSharePermission) => void;
 }
@@ -23,7 +24,9 @@ const permissionDescription: Record<CalendarSharePermission, string> = {
 export function ShareCalendarModal(props: Props) {
   const [query, setQuery] = useState("");
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
-  const [permission, setPermission] = useState<CalendarSharePermission>("freebusy");
+  const [permission, setPermission] = useState<CalendarSharePermission>("details");
+  const [userError, setUserError] = useState("");
+  const [checkingUser, setCheckingUser] = useState(false);
   const previousDialog = useRef({ open: props.open, calendar: props.calendar });
 
   useEffect(() => {
@@ -34,6 +37,8 @@ export function ShareCalendarModal(props: Props) {
     setQuery("");
     setSelectedUsers(props.initialUsers);
     setPermission(props.initialPermission);
+    setUserError("");
+    setCheckingUser(false);
   }, [props.open, props.calendar, props.initialUsers, props.initialPermission]);
 
   if (!props.open || !props.calendar) return null;
@@ -41,14 +46,23 @@ export function ShareCalendarModal(props: Props) {
   const availableUsers = props.users
     .filter((user) => user !== props.currentUser && !selectedUsers.includes(user))
     .filter((user) => user.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  const typedUser = query.trim().toLowerCase();
-  const canAddTypedUser = /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(typedUser)
-    && typedUser !== props.currentUser
-    && !selectedUsers.includes(typedUser);
 
-  const addUser = (user: string) => {
-    setSelectedUsers((current) => current.includes(user) ? current : [...current, user]);
-    setQuery("");
+  const addUser = async (value: string) => {
+    const user = value.trim().toLowerCase();
+    setCheckingUser(true);
+    setUserError("");
+    try {
+      if (!await props.validateUser(user)) {
+        setUserError("Este usuario no existe o no está registrado.");
+        return;
+      }
+      setSelectedUsers((current) => current.includes(user) ? current : [...current, user]);
+      setQuery("");
+    } catch (error) {
+      setUserError(error instanceof Error ? error.message : "No se pudo verificar el usuario.");
+    } finally {
+      setCheckingUser(false);
+    }
   };
 
   return (
@@ -68,7 +82,10 @@ export function ShareCalendarModal(props: Props) {
             <input
               id="share-user-search"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setUserError("");
+              }}
               placeholder="Buscar usuarios"
               autoComplete="off"
             />
@@ -76,16 +93,12 @@ export function ShareCalendarModal(props: Props) {
           {query && (
             <div className="share-user-options">
               {availableUsers.map((user) => (
-                <button key={user} type="button" onClick={() => addUser(user)}>
+                <button key={user} type="button" disabled={checkingUser} onClick={() => void addUser(user)}>
                   <UserPlus size={14} /> {user}
                 </button>
               ))}
-              {canAddTypedUser && (
-                <button type="button" onClick={() => addUser(typedUser)}>
-                  <UserPlus size={14} /> Añadir {typedUser}
-                </button>
-              )}
-              {availableUsers.length === 0 && !canAddTypedUser && <span className="empty">No se encontraron usuarios</span>}
+              {userError && <span className="auth-error" role="alert">{userError}</span>}
+              {availableUsers.length === 0 && !userError && <span className="empty">No se encontraron usuarios</span>}
             </div>
           )}
           <div className="share-user-chips" aria-label="Usuarios añadidos">
@@ -109,9 +122,9 @@ export function ShareCalendarModal(props: Props) {
             value={permission}
             onChange={(event) => setPermission(event.target.value as CalendarSharePermission)}
           >
-            <option value="freebusy">Ver solo disponible/ocupado</option>
             <option value="details">Ver los detalles de los eventos</option>
             <option value="edit">Realizar cambios</option>
+            <option value="freebusy">Ver solo disponible/ocupado</option>
           </select>
           <p>{permissionDescription[permission]}</p>
           <small className="share-local-note">

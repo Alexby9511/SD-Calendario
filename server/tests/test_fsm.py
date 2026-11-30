@@ -484,12 +484,105 @@ def test_custom_calendar_share_controls_event_visibility_and_edit_access():
     assert fsm.apply(private_edit)["code"] == 403
 
 
+def test_default_calendar_share_does_not_expose_custom_calendar_events():
+    fsm = CalendarFSM()
+    share = request()
+    share["type"] = "SHARE_CALENDAR"
+    share["uid"] = "alice:calendar:personal"
+    share["payload"] = {
+        "calendar": "personal",
+        "users": ["bob"],
+        "permission": "details",
+    }
+    assert fsm.apply(share)["code"] == 200
+
+    custom_event = request(
+        msg_id="01J00000000000000000000046",
+        uid="alice:custom-event",
+    )
+    custom_event["payload"] = {
+        "kind": "personal",
+        "title": "Solo otra capa",
+        "calendar_id": "health",
+        "visibility": "private",
+    }
+    assert fsm.apply(custom_event)["code"] == 200
+
+    assert custom_event["uid"] not in fsm.sync_for("bob")["snapshot"]["events"]
+
+
+def test_freebusy_share_only_counts_events_in_the_shared_calendar():
+    fsm = CalendarFSM()
+    share = request(sender="bob")
+    share["type"] = "SHARE_CALENDAR"
+    share["uid"] = "bob:calendar:health"
+    share["payload"] = {
+        "calendar": "health",
+        "users": ["alice"],
+        "permission": "freebusy",
+    }
+    assert fsm.apply(share)["code"] == 200
+
+    for msg_id, uid, calendar_id, start, end, availability in (
+        (
+            "01J00000000000000000000047",
+            "bob:health-event",
+            "health",
+            "2026-11-21T10:00:00Z",
+            "2026-11-21T11:00:00Z",
+            "busy",
+        ),
+        (
+            "01J00000000000000000000048",
+            "bob:work-event",
+            "work",
+            "2026-11-21T12:00:00Z",
+            "2026-11-21T13:00:00Z",
+            "busy",
+        ),
+        (
+            "01J00000000000000000000049",
+            "bob:free-event",
+            "health",
+            "2026-11-21T14:00:00Z",
+            "2026-11-21T15:00:00Z",
+            "free",
+        ),
+    ):
+        event = request(msg_id=msg_id, sender="bob", uid=uid)
+        event["payload"] = {
+            "kind": "personal",
+            "calendar_id": calendar_id,
+            "start": start,
+            "end": end,
+            "availability": availability,
+        }
+        assert fsm.apply(event)["code"] == 200
+
+    def availability_at(hour: int) -> str:
+        result = fsm.availability(
+            ["bob"],
+            f"2026-11-21T{hour:02}:00:00Z",
+            f"2026-11-21T{hour + 1:02}:00:00Z",
+            "alice",
+        )
+        return result["users"]["bob"]
+
+    assert availability_at(10) == "busy"
+    assert availability_at(12) == "available"
+    assert availability_at(14) == "available"
+    assert fsm.availability(["bob"], None, None, "alice")["users"] == {
+        "bob": "busy"
+    }
+
+
 def test_availability_only_reports_users_who_shared_their_calendar():
     fsm = CalendarFSM()
     for sender, msg_id in (("bob", "01J00000000000000000000051"), ("carol", "01J00000000000000000000052")):
         event = request(msg_id=msg_id, sender=sender)
         event["payload"] = {
             "kind": "personal",
+            "calendar_id": "work",
             "start": "2026-11-21T10:00:00Z",
             "end": "2026-11-21T11:00:00Z",
         }

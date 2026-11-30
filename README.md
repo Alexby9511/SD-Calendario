@@ -1,170 +1,85 @@
-# SD Calendario — despliegue distribuido sobre Ray
+# 📆 Calendar · Distributed System (DS)
 
-Calendario compartido para eventos personales, invitaciones, aceptación,
-rechazo, disponibilidad, conflictos y reconciliación offline.
+A shared calendar for organizing events, invitations, and availability. The
+project keeps state synchronized across replicas, detects conflicts, and lets
+multiple API instances handle requests.
 
-El estado autoritativo se replica con Raft en actores de Ray. La API es
-FastAPI y la interfaz web es React. Este README explica cómo levantar el
-despliegue de referencia completo con Docker en una sola computadora.
+The backend uses FastAPI and Ray; the web interface uses React and Vite. The
+reference deployment runs the services in Docker containers.
 
-## Arquitectura del despliegue
+## 🧩 Project structure
 
-El despliegue de referencia levanta **9 contenedores en una misma máquina
-Docker**:
+```text
+SD-Calendario/
+├── deploy/   Docker scripts and images
+├── server/   API and Raft consensus
+├── ui/       React web interface
+└── client/   Project client
+```
 
-| Contenedor | Función |
-| --- | --- |
-| `ray-head` | Coordinador de Ray, Ray Client en `10001`, dashboard en `8265` y volumen `sdcal-gcs-data` |
-| `ray-worker-1` … `ray-worker-5` | Una réplica Raft por worker, con su SQLite en `sdcal-data-N` |
-| `sdcal-api-1` … `sdcal-api-3` | APIs FastAPI sin estado en `8081`, `8082` y `8083` |
+## 🏗️ Architecture and resilience
 
-Hay **5 réplicas Raft**, una por worker, con **quórum 3/5**. El líder es la
-única autoridad de escritura; los seguidores replican el log y aplican la misma
-FSM. Las APIs son intercambiables: todas se conectan al Ray Client del head y
-envían las escrituras al líder.
+The deployment starts **9 containers** on a single machine:
 
-Ray solo aporta el runtime distribuido. El consenso Raft está implementado en
-`server/ray_app/consensus/` y no depende de frameworks externos.
+```text
+Web interface
+     │
+  3 APIs
+     │
+  Ray head
+     │
+  5 Raft workers
+```
 
-Puntos importantes:
+- **5 Raft replicas**: consensus requires a quorum of 3 out of 5, so it can
+  tolerate the loss of up to **2 replicas**.
+- **1 Ray head** coordinates the cluster, and **3 APIs** handle requests.
+- All containers run on the same machine, so this is not high availability
+  across servers. The Ray head remains a single point of failure.
 
-- El despliegue es distribuido **en contenedores**, pero todo corre en la misma
-  computadora. No es un despliegue multi-host.
-- El head de Ray es un **SPOF aceptado**: si cae, el clúster deja de coordinar.
-- Cada réplica persiste término, voto, log y snapshot en su SQLite local.
-- Los volúmenes `sdcal-data-1` … `sdcal-data-5` y `sdcal-gcs-data` conservan el
-  estado entre reinicios de contenedores.
+## 📋 Requirements
 
-## Requisitos
-
-- Docker Engine + CLI, con permiso para ejecutar Docker sin `sudo`.
+- Docker Engine and Docker CLI running.
 - Git.
-- Node.js 18+ solo si vas a usar la interfaz web.
-- Puertos libres: `8081`, `8082`, `8083`, `6379` y `8265`.
-- Conexión a Internet para el primer build de las imágenes, salvo que
-  `deploy/wheelhouse/` contenga las wheels necesarias.
-- Varios GB de RAM disponibles. No es un despliegue ligero.
+- Bash to run the `deploy/` scripts (Git Bash or WSL on Windows).
+- PowerShell to use the simple start and stop commands on Windows.
+- Node.js 18 or later and npm to run the web interface.
+- Python 3.10 or later and pip to run the backend locally.
+- Ray 2.60.0 or later with client support (`ray[client]`) to run the backend
+  locally.
+- Python 3 to generate an authentication secret when using the Bash deployment
+  script.
+- Internet access when building the images for the first time.
+- Available ports: `5173`, `6379`, `8265`, and `8081`–`8083`.
 
-No hace falta crear un entorno virtual de Python ni instalar las dependencias
-en el host para este despliegue: las imágenes Docker ya incluyen la aplicación.
+Backend dependencies, including Ray, are installed in the Docker images from
+`pyproject.toml`. You do not need to install Ray locally for the recommended
+deployment. To run the backend directly, install dependencies with
+`python -m pip install -e .` and make sure Ray is available. Install the web
+interface dependencies with npm as shown below.
 
-## Secretos
+## 🚀 Start the containers
 
-Para levantar el clúster solo necesitas el secreto de autenticación:
+On Windows, open PowerShell at the repository root and run:
 
-```bash
-export SDCAL_AUTH_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+```powershell
+.\start.ps1
 ```
 
-`SDCAL_AUTH_SECRET`:
+The script creates a local secret in `.env.local` (excluded from Git), builds
+the images, and starts the coordinator, 5 workers, and 3 APIs. The first run
+may take a few minutes. To remove the containers without deleting their data:
 
-- debe tener al menos 32 bytes;
-- debe ser el mismo en las tres APIs;
-- debe conservarse entre reinicios. Si cambia, los tokens Bearer ya emitidos
-  dejan de ser válidos.
-
-No escribas este secreto en el repositorio.
-
-La demo y los clientes heredados usan además un token Bearer estático:
-
-```bash
-export SDCAL_DEMO_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export SDCAL_API_TOKENS="$(python3 -c 'import json,os; print(json.dumps({"alice": os.environ["SDCAL_DEMO_TOKEN"]}))')"
+```powershell
+.\stop.ps1
 ```
 
-`SDCAL_API_TOKENS` es el mecanismo legado. No hace falta para levantar el
-clúster ni para usar la interfaz web; solo se usa en la demo y en scripts de
-verificación o caos.
+Volumes are retained and reused when you run `.\start.ps1` again. These
+commands manage the 9 backend containers; start the web interface separately.
+Existing images are reused automatically. To rebuild them after changing the
+code, run `.\start.ps1 -Rebuild`.
 
-## Levantar el clúster desde cero
-
-```bash
-git clone <url-del-repositorio> "SD Calendario"
-cd "SD Calendario"
-
-export SDCAL_AUTH_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
-
-./deploy/up.sh
-```
-
-`up.sh` hace lo siguiente:
-
-1. Crea la red Docker `sdcal`.
-2. Construye las imágenes `sdcal-ray:local-head`, `sdcal-ray:local-worker` y
-   `sdcal-ray:local-api`.
-3. Levanta `ray-head`.
-4. Levanta los 5 workers.
-5. Levanta las 3 APIs en `8081`, `8082` y `8083`.
-6. Espera a que `/ready` responda en las tres APIs.
-
-Si las imágenes ya están construidas, puedes reutilizarlas:
-
-```bash
-SDCAL_SKIP_BUILD=1 ./deploy/up.sh
-```
-
-`up.sh` elimina y recrea los contenedores de una ejecución anterior, pero
-**conserva los volúmenes**. Para borrar también los datos hay que usar
-`down.sh`.
-
-No uses `demo.sh` para dejar el clúster levantado: es una prueba temporal que
-borra todo al terminar. Su comportamiento se explica más abajo.
-
-## Verificar que está funcionando
-
-```bash
-curl -fsS http://localhost:8081/health
-curl -fsS http://localhost:8081/ready
-```
-
-`/health` comprueba que el proceso responde. `/ready` exige autenticación
-configurada, líder y quórum; si falta alguno, devuelve `503`.
-
-Para obtener un token sin usar la interfaz web:
-
-```bash
-curl -fsS -X POST http://localhost:8081/v1/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"user_id":"alice","password":"password123"}'
-```
-
-La respuesta incluye `access_token`. Úsalo para consultar el estado:
-
-```bash
-curl -fsS -H "Authorization: Bearer <access_token>" \
-  http://localhost:8081/v1/status
-```
-
-El estado debe mostrar:
-
-- `middleware: "ray"`;
-- `alive_replicas: 5`;
-- `quorum_available: true`;
-- un `leader_id` válido.
-
-Las tres APIs son equivalentes; puedes repetir la comprobación contra `8082` y
-`8083`.
-
-### Rutas principales
-
-- `POST /v1/auth/register`
-- `POST /v1/auth/login`
-- `GET /v1/auth/me`
-- `POST /v1/commands` (alias `POST /v1/command`)
-- `GET /v1/status`
-- `GET /v1/kv/{key}` (`*` devuelve el snapshot visible)
-- `GET /v1/availability`
-- `GET /v1/conflicts`
-- `GET /v1/sync`
-- `GET /health`
-- `GET /ready`
-
-Todas las rutas `/v1/*` requieren `Authorization: Bearer <token>`. `/health`
-y `/ready` son las únicas sin autenticación.
-
-## Interfaz web
-
-Con el clúster levantado, en otra terminal:
+In another terminal, start the web interface:
 
 ```bash
 cd ui
@@ -172,98 +87,29 @@ npm install
 npm run dev
 ```
 
-Abre `http://localhost:5173`, crea una cuenta y entra. El proxy de Vite envía
-`/v1` y `/health` a `http://localhost:8081`.
+Open **http://localhost:5173**. The interface connects to the API at
+`http://localhost:8081` through the Vite development proxy.
 
-Para desarrollo usa `npm run dev`. `npm run preview` no tiene proxy configurado
-para `/v1`, así que las llamadas a la API no llegarían al backend.
+## ✅ Verify and stop
 
-## Operación diaria
-
-Ver logs:
+Once the backend is running, check that the API is ready:
 
 ```bash
-docker logs -f ray-head
-docker logs -f sdcal-api-1
+curl http://localhost:8081/ready
 ```
 
-Parar los contenedores conservando los datos:
-
-```bash
-docker stop sdcal-api-{1..3} ray-worker-{1..5} ray-head
-```
-
-Volver a levantar el clúster:
-
-```bash
-export SDCAL_AUTH_SECRET="<el-mismo-secreto>"
-SDCAL_SKIP_BUILD=1 ./deploy/up.sh
-```
-
-Borrar contenedores, red y volúmenes:
-
-```bash
-./deploy/down.sh
-```
-
-`down.sh` **elimina los datos replicados**. Úsalo solo cuando quieras empezar
-de cero.
-
-## Demo end-to-end
-
-La demo es una comprobación rápida de que el camino completo funciona. Necesita
-el secreto de autenticación y un token estático para `alice`:
+If you are using Bash (Git Bash or WSL), you can start the backend with:
 
 ```bash
 export SDCAL_AUTH_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
-export SDCAL_DEMO_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export SDCAL_API_TOKENS="$(python3 -c 'import json,os; print(json.dumps({"alice": os.environ["SDCAL_DEMO_TOKEN"]}))')"
-
-./deploy/demo.sh
+./deploy/up.sh
 ```
 
-Qué hace exactamente `demo.sh`:
+`./deploy/stop.sh` removes the containers while keeping the volumes and
+network. `./deploy/down.sh` also deletes the volumes; use it only when you want
+to remove the persisted data.
 
-1. Comprueba que `SDCAL_AUTH_SECRET` tenga al menos 32 caracteres, que existan
-   `SDCAL_DEMO_TOKEN` y `SDCAL_API_TOKENS`, y que el token de demo sea
-   realmente uno de los tokens de `alice`.
-2. Ejecuta `up.sh`, que construye y levanta el clúster completo.
-3. Envía un comando `REQUEST` con un `msg_id` fijo a
-   `http://localhost:8081/v1/commands`, autenticado como `alice`.
-4. Reenvía **el mismo comando y el mismo `msg_id`** a
-   `http://localhost:8082/v1/commands`. La FSM lo deduplica y no crea un
-   segundo evento.
-5. Consulta `/v1/status` desde `http://localhost:8083`.
-6. Al salir, ejecuta `down.sh`, que elimina contenedores, red y volúmenes.
+## 📚 More information
 
-> `demo.sh` es una prueba temporal. No lo uses si quieres conservar el clúster
-> o los datos.
-
-## Problemas frecuentes
-
-- **Puerto ocupado**: comprueba `8081`–`8083`, `6379` y `8265` con
-  `ss -ltnp` o `docker ps`.
-- **`permission denied` al ejecutar Docker**: tu usuario debe pertenecer al
-  grupo `docker` o debes ejecutar con los permisos adecuados.
-- **El primer build falla por red**: las imágenes instalan dependencias desde
-  PyPI. Sin Internet, hay que poblar `deploy/wheelhouse/` antes de construir.
-- **`/ready` devuelve `503`**: todavía no hay líder o quórum. Espera unos
-  segundos y revisa `docker logs ray-head` y los logs de las APIs.
-- **Menos de 5 workers**: la imagen de API usa `--raft-replicas=5` y
-  `--raft-placement=strict`. Un clúster nuevo necesita 5 workers para colocar
-  las 5 réplicas.
-- **El secreto cambió entre APIs**: los tokens dejan de validar. Usa el mismo
-  `SDCAL_AUTH_SECRET` en todas las APIs y consérvalo entre reinicios.
-- **`429 too_many_auth_attempts`**: registro y login limitan a 30 intentos por
-  minuto y por IP en cada API. Ajusta `SDCAL_AUTH_RATE_LIMIT` y
-  `SDCAL_AUTH_RATE_WINDOW_S` si necesitas otro límite.
-- **Quedan contenedores de una ejecución anterior**: `up.sh` los elimina y
-  recrea, pero los volúmenes se conservan. Usa `down.sh` si quieres borrarlos.
-- **La UI no llega a la API**: usa `npm run dev`, que aplica el proxy de Vite a
-  `localhost:8081`.
-
-## Referencias
-
-- Procedimiento manual detallado: [`deploy/despliegue-manual.md`](deploy/despliegue-manual.md).
-- Scripts de despliegue, demo y caos: `deploy/`.
-- Interfaz web: `ui/`.
+See [`deploy/manual-deployment.md`](deploy/manual-deployment.md) for a concise
+deployment overview.

@@ -66,6 +66,22 @@ export async function validateSession(token: string): Promise<string> {
   return data.user_id;
 }
 
+export async function validateUser(user_id: string, token: string): Promise<boolean> {
+  const response = await fetch(`${API_BASE}/v1/users/validate`, {
+    method: "POST",
+    headers: { ...authHeaders(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id })
+  });
+  const data = await readJson(response) as { exists?: unknown; detail?: { reason?: string } } | undefined;
+  if (!response.ok) {
+    throw new Error(data?.detail?.reason ?? `No se pudo verificar el usuario (HTTP ${response.status}).`);
+  }
+  if (!data || typeof data.exists !== "boolean") {
+    throw new Error("El backend devolvió una respuesta inesperada.");
+  }
+  return data.exists;
+}
+
 function authHeaders(token: string): HeadersInit {
   if (!token.trim()) throw new Error("Configura el token Bearer de este usuario");
   return { Authorization: `Bearer ${token.trim()}` };

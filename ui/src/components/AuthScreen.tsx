@@ -74,7 +74,7 @@ export function AuthScreen({ onAuthenticated }: Props) {
             minLength={3}
             maxLength={32}
             pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,31}"
-            placeholder="p. ej. ana_garcia"
+            placeholder="usuario"
             required
           />
           <small>3–32 caracteres: letras, números, punto, guion o guion bajo.</small>

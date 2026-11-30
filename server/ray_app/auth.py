@@ -128,6 +128,7 @@ class TokenRegistry:
 
     def __init__(self, users_to_tokens: Dict[str, Iterable[str]]) -> None:
         self._tokens: Dict[str, str] = {}
+        self.user_ids = frozenset(users_to_tokens)
         for user_id, tokens in users_to_tokens.items():
             if not isinstance(user_id, str) or not user_id.strip():
                 raise ValueError("auth: user IDs must be non-empty strings")

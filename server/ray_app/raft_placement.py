@@ -28,6 +28,7 @@ def plan_node_placement(
     replica_ids: Iterable[str],
     mode: str = PLACEMENT_AUTO,
     node_info: Optional[Sequence[Mapping[str, Any]]] = None,
+    existing_placements: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, str]:
     """Assign each replica to one distinct alive Ray node.
 
@@ -56,16 +57,64 @@ def plan_node_placement(
         )
 
     selected = _select_nodes(nodes, len(replicas))
-    assignments = {
-        replica_id: _node_placement_key(info, nodes)
-        for replica_id, info in zip(replicas, selected)
-    }
+    selected_targets = [
+        _node_placement_key(info, nodes) for info in selected
+    ]
+    all_targets = list(
+        dict.fromkeys(_node_placement_key(info, nodes) for info in nodes)
+    )
+    assignments: Dict[str, str] = {}
+    used_targets = set()
+    for replica_id in replicas:
+        target = (existing_placements or {}).get(replica_id)
+        if target is None:
+            continue
+        if target not in all_targets:
+            raise PlacementError(
+                "raft: persisted placement target is not alive: "
+                f"{target}"
+            )
+        if target in used_targets:
+            raise PlacementError(
+                "raft: persisted placement target is assigned more than once: "
+                f"{target}"
+            )
+        assignments[replica_id] = target
+        used_targets.add(target)
+
+    remaining_targets = [
+        target for target in selected_targets if target not in used_targets
+    ]
+    remaining_targets.extend(
+        target
+        for target in all_targets
+        if target not in used_targets and target not in remaining_targets
+    )
+    for replica_id in replicas:
+        if replica_id not in assignments:
+            assignments[replica_id] = remaining_targets.pop(0)
+
     targets = list(assignments.values())
     if len(set(targets)) != len(targets):
         raise PlacementError(
             "raft: placement requires one distinct target per replica"
         )
     return assignments
+
+
+def stable_worker_resources(
+    node_info: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> List[str]:
+    """Return unique stable resource names advertised by alive workers."""
+    nodes = _alive_nodes(node_info)
+    return sorted(
+        {
+            resource
+            for info in nodes
+            if not _is_head(info)
+            for resource in _stable_resources(info, nodes)
+        }
+    )
 
 
 def placement_key(kind: str, value: str) -> str:
@@ -168,10 +217,24 @@ def _select_nodes(
 ) -> List[Mapping[str, Any]]:
     workers = [info for info in nodes if not _is_head(info)]
     if len(workers) >= count:
-        selected = workers[:count]
+        # Replica IDs map to SQLite files on worker volumes, so choose by
+        # stable custom resource rather than Ray's per-process NodeID.
+        selected = sorted(
+            workers, key=lambda info: _node_selection_key(info, nodes)
+        )
     else:
         selected = list(nodes[:count])
-    return selected
+    return selected[:count]
+
+
+def _node_selection_key(
+    info: Mapping[str, Any],
+    all_nodes: Sequence[Mapping[str, Any]],
+) -> Tuple[int, str]:
+    resources = _stable_resources(info, all_nodes)
+    if resources:
+        return 0, resources[0]
+    return 1, str(info["NodeID"])
 
 
 def _node_placement_key(

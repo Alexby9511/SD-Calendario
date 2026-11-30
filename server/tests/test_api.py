@@ -140,6 +140,48 @@ def test_registration_login_and_calendar_data_use_the_authenticated_account(clie
     assert signed_in.json()["user_id"] == "new_user"
 
 
+def test_validate_user_finds_registered_accounts(client):
+    registered = client.post(
+        "/v1/auth/register",
+        json={"user_id": "ana", "password": "secure password"},
+    )
+    assert registered.status_code == 201
+    token_headers = {
+        "Authorization": f"Bearer {registered.json()['access_token']}"
+    }
+
+    existing = client.post(
+        "/v1/users/validate",
+        json={"user_id": "ana"},
+        headers=token_headers,
+    )
+    missing = client.post(
+        "/v1/users/validate",
+        json={"user_id": "not_registered"},
+        headers=token_headers,
+    )
+
+    assert existing.status_code == 200
+    assert existing.json() == {"exists": True}
+    assert missing.status_code == 200
+    assert missing.json() == {"exists": False}
+
+
+def test_calendar_share_rejects_unregistered_users(client):
+    body = command("01J00000000000000000000062")
+    body["type"] = "SHARE_CALENDAR"
+    body["payload"] = {
+        "calendar": "health",
+        "users": ["ana"],
+        "permission": "freebusy",
+    }
+
+    response = client.post("/v1/commands", json=body, headers=headers())
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["reason"] == "share_user_not_registered"
+
+
 def test_registration_validates_identifier_and_password(client):
     invalid_id = client.post(
         "/v1/auth/register",

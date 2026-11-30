@@ -46,6 +46,7 @@ interface Props {
   shareUsers: string[];
   sharedCalendarColors: Record<string, string>;
   shares: CalendarShare[];
+  validateUser: (user: string) => Promise<boolean>;
   onSaveCalendarShare: (calendar: SharedCalendarId, users: string[], permission: CalendarSharePermission) => void;
   customCalendars: CustomCalendar[];
   onAddCustomCalendar: (calendar: { name: string; color: string; visibility: "private" | "public" }) => void;
@@ -257,7 +258,8 @@ export function Sidebar(props: Props) {
         currentUser={props.currentUser}
         users={props.shareUsers}
         initialUsers={existingShare?.users ?? emptyUsers}
-        initialPermission={existingShare?.permission ?? "freebusy"}
+        initialPermission={existingShare?.permission ?? "details"}
+        validateUser={props.validateUser}
         onClose={() => setShareCalendar(null)}
         onSave={(users, permission) => {
           if (!shareCalendar) return;

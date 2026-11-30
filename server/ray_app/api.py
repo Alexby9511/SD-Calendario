@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 try:
     from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -195,6 +195,20 @@ def _account_snapshot() -> Dict[str, Any]:
         raise _query_timeout(exc) from exc
 
 
+def _registered_user_ids() -> Set[str]:
+    user_ids = set(_account_snapshot())
+    try:
+        user_ids.update(TokenRegistry.from_environment().user_ids)
+    except AuthenticationNotConfigured:
+        pass
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"reason": "authentication_configuration_invalid"},
+        ) from exc
+    return user_ids
+
+
 if app is not None:
     @app.post("/v1/auth/register", status_code=201)
     def register_account(credentials: Dict[str, Any], request: Request):
@@ -282,6 +296,18 @@ if app is not None:
     def current_account(user_id: str = Depends(authenticated_user)):
         return {"user_id": user_id}
 
+    @app.post("/v1/users/validate")
+    def validate_user(
+        body: Dict[str, Any],
+        user_id: str = Depends(authenticated_user),
+    ):
+        del user_id
+        try:
+            candidate = normalize_user_id(body.get("user_id"))
+        except ValueError:
+            return {"exists": False}
+        return {"exists": candidate in _registered_user_ids()}
+
     @app.post("/v1/commands")
     @app.post("/v1/command")
     def apply_command(
@@ -296,6 +322,63 @@ if app is not None:
             raise HTTPException(
                 status_code=403, detail={"reason": "sender_identity_mismatch"}
             )
+        payload = command.get("payload")
+        kind = (
+            payload.get("kind", "group" if payload.get("participants") else "personal")
+            if isinstance(payload, dict)
+            else "personal"
+        )
+        if command.get("type") == "REQUEST" and str(kind).lower() == "group":
+            participants = payload.get("participants", [])
+            if isinstance(participants, list):
+                registered_users = _registered_user_ids()
+                for participant in participants:
+                    candidate = (
+                        participant
+                        if isinstance(participant, str)
+                        else participant.get("user_id")
+                        if isinstance(participant, dict)
+                        else None
+                    )
+                    if not isinstance(candidate, str):
+                        continue
+                    try:
+                        normalized_candidate = normalize_user_id(candidate)
+                    except ValueError:
+                        normalized_candidate = ""
+                    if (
+                        normalized_candidate != candidate
+                        or normalized_candidate not in registered_users
+                    ):
+                        raise HTTPException(
+                            status_code=422,
+                            detail={
+                                "reason": "participant_not_registered",
+                                "user_id": candidate,
+                            },
+                        )
+        if command.get("type") == "SHARE_CALENDAR" and isinstance(payload, dict):
+            recipients = payload.get("users", [])
+            if isinstance(recipients, list):
+                registered_users = _registered_user_ids()
+                for candidate in recipients:
+                    if not isinstance(candidate, str):
+                        continue
+                    try:
+                        normalized_candidate = normalize_user_id(candidate)
+                    except ValueError:
+                        normalized_candidate = ""
+                    if (
+                        normalized_candidate != candidate
+                        or normalized_candidate not in registered_users
+                    ):
+                        raise HTTPException(
+                            status_code=422,
+                            detail={
+                                "reason": "share_user_not_registered",
+                                "user_id": candidate,
+                            },
+                        )
         cluster = get_cluster()
         if cluster is not None:
             try:

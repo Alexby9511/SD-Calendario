@@ -1,11 +1,13 @@
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
 .ruff_cache/
 
 # Local project files
 context/
+/.env.local
 
 # Node dependencies
 node_modules/

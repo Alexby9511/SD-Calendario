@@ -40,11 +40,9 @@ def event_calendar_shares(
         return []
     payload = event.get("payload")
     calendar_id = payload.get("calendar_id") if isinstance(payload, dict) else None
-    calendar_ids = [
-        calendar
-        for calendar in (event.get("kind"), calendar_id)
-        if isinstance(calendar, str)
-    ]
+    # A custom calendar is a distinct layer, not an additional tag on the
+    # event's personal/group calendar.
+    calendar_ids = [calendar_id if isinstance(calendar_id, str) else event.get("kind")]
     return [
         owner_shares[calendar]
         for calendar in dict.fromkeys(calendar_ids)
@@ -787,8 +785,14 @@ class CalendarFSM:
         end: Optional[str],
         viewer: Optional[str] = None,
     ) -> bool:
+        can_view_busy_windows = (
+            viewer is None
+            or viewer == user
+            or viewer
+            in self.calendar_shares.get(user, {}).get("personal", {}).get("users", [])
+        )
         if start is None and end is None:
-            return any(
+            return can_view_busy_windows and any(
                 window.get("availability") == "busy"
                 for window in self.busy.get(user, {}).get("windows", [])
             ) or any(
@@ -806,7 +810,7 @@ class CalendarFSM:
             payload = event["payload"]
             if self._overlaps(start, end, payload.get("start"), payload.get("end")):
                 return True
-        return any(
+        return can_view_busy_windows and any(
             window.get("availability") == "busy"
             and self._overlaps(start, end, window.get("start"), window.get("end"))
             for window in self.busy.get(user, {}).get("windows", [])
@@ -915,6 +919,17 @@ class CalendarFSM:
         self, event: Dict[str, Any], user: str, viewer: Optional[str] = None
     ) -> bool:
         if event["state"] in ("CANCELLED", "EXPIRED", "NOT_CONFIRMED"):
+            return False
+        if (
+            viewer is not None
+            and viewer != user
+            and event["organizer"] == user
+            and not any(
+                viewer in share.get("users", [])
+                and share.get("permission") in ("freebusy", "details", "edit")
+                for share in event_calendar_shares(event, self.calendar_shares)
+            )
+        ):
             return False
         if event["kind"] == "personal":
             if event["payload"].get("availability", "busy") != "busy":

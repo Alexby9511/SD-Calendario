@@ -18,6 +18,7 @@ interface Props {
   customCalendars: CustomCalendar[];
   availability: Record<string, "busy" | "available">;
   checkAvailability: (users: string[], start: string, end: string) => Promise<Record<string, "busy" | "available">>;
+  validateParticipant: (user: string) => Promise<boolean>;
   editingEvent: GroupEvent | null;
   onClose: () => void;
   onSavePersonal: (event: { title: string; description: string; start: string; end: string; tzid: string; calendar_id?: string; visibility?: "private" | "public"; availability?: "busy" | "free"; privacy?: "private" | "public"; hide?: boolean }, existing?: GroupEvent) => void;
@@ -53,6 +54,8 @@ export function EventModal(props: Props) {
   const [participants, setParticipants] = useState<string[]>([]);
   const [participantDraft, setParticipantDraft] = useState("");
   const [participantPickerOpen, setParticipantPickerOpen] = useState(false);
+  const [participantError, setParticipantError] = useState("");
+  const [checkingParticipant, setCheckingParticipant] = useState(false);
   const [checkedAvailability, setCheckedAvailability] = useState<Record<string, "busy" | "available">>({});
   const [availabilityWarning, setAvailabilityWarning] = useState("");
   const availableParticipants = Array.from(new Set(Object.keys(props.availability)))
@@ -97,6 +100,8 @@ export function EventModal(props: Props) {
       setParticipants(event?.participants ?? []);
       setParticipantDraft("");
       setParticipantPickerOpen(false);
+      setParticipantError("");
+      setCheckingParticipant(false);
     }
   }, [props.open, props.initialMode, props.initialStart, props.initialEnd, props.editingEvent, props.customCalendars]);
 
@@ -111,14 +116,32 @@ export function EventModal(props: Props) {
     setParticipants([]);
     setParticipantDraft("");
     setParticipantPickerOpen(false);
+    setParticipantError("");
   };
 
-  const addParticipant = (value = participantDraft) => {
+  const addParticipant = async (value = participantDraft) => {
     const user = value.trim().toLowerCase();
-    if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(user) || user === props.user || participants.includes(user)) return;
-    setParticipants((current) => [...current, user]);
-    setParticipantDraft("");
-    setParticipantPickerOpen(false);
+    if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(user)) {
+      setParticipantError("Identificador de usuario no válido.");
+      return;
+    }
+    if (user === props.user || participants.includes(user)) return;
+    setCheckingParticipant(true);
+    setParticipantError("");
+    try {
+      if (!await props.validateParticipant(user)) {
+        setParticipantError("Este usuario no existe o no está registrado.");
+        return;
+      }
+      setParticipants((current) => current.includes(user) ? current : [...current, user]);
+      setParticipantDraft("");
+      setParticipantPickerOpen(false);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Error desconocido";
+      setParticipantError(`No se pudo verificar el usuario: ${reason}`);
+    } finally {
+      setCheckingParticipant(false);
+    }
   };
 
   const submit = () => {
@@ -223,26 +246,25 @@ export function EventModal(props: Props) {
                       <input
                         aria-label="Identificador del participante"
                         value={participantDraft}
-                        onChange={(event) => setParticipantDraft(event.target.value)}
+                        onChange={(event) => {
+                          setParticipantDraft(event.target.value);
+                          setParticipantError("");
+                        }}
+                        disabled={checkingParticipant}
                         onKeyDown={(event) => {
                           if (event.key === "Enter") {
                             event.preventDefault();
                             addParticipant();
                           }
                         }}
-                        placeholder="Identificador de usuario"
+                        placeholder="Usuario"
                       />
-                      <button type="button" onClick={() => addParticipant()}>Añadir</button>
+                      <button type="button" onClick={() => void addParticipant()} disabled={checkingParticipant}>Añadir</button>
                     </div>
+                    {participantError && <span className="auth-error" role="alert">{participantError}</span>}
                     {availableParticipants.filter((user) => !participants.includes(user)).map((user) => (
-                      <button type="button" key={user} onClick={() => {
-                        setParticipants((current) => [...current, user]);
-                        setParticipantPickerOpen(false);
-                      }}>{user}</button>
+                      <button type="button" key={user} disabled={checkingParticipant} onClick={() => void addParticipant(user)}>{user}</button>
                     ))}
-                    {availableParticipants.every((user) => participants.includes(user)) && (
-                      <span className="empty">También puedes añadir por identificador.</span>
-                    )}
                   </div>
                 )}
               </div>

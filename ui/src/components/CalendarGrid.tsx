@@ -363,35 +363,42 @@ export function CalendarGrid(props: Props) {
 
   if (props.view === "Agenda") {
     return (
-      <main className="agenda-view">
-        {visibleEvents.map((event) => {
-          const isPendingInvitation = props.pendingInvitationUids.has(event.uid);
-          const visuals = eventVisuals(
-            event,
-            props.customCalendars,
-            props.currentUser,
-            props.sharedCalendarColors,
-            "agenda",
-            isPendingInvitation
-          );
-          return (
-            <button
-              key={event.uid}
-              onClick={() => props.onSelect(event)}
-              className={`agenda-item state-${event.state.toLowerCase()}${isPendingInvitation ? " pending-invitation" : ""}${visuals.sharedColor ? " shared-calendar-event" : ""}${visuals.layer ? " layer-calendar-event" : ""}`}
-              style={visuals.style}
-            >
-              <time>{formatAgendaStart(event.payload.start)}</time>
-              <div>
-                <EventIndicators event={event} layer={visuals.layer} />
-                <strong>{event.payload.title ?? "Evento"}</strong>
-                <small>
-                  {props.pendingInvitationUids.has(event.uid) ? "Pendiente de respuesta" : stateLabel(event.state)}
-                </small>
-              </div>
-            </button>
-          );
-        })}
+      <main className={`agenda-view${visibleEvents.length === 0 ? " agenda-view-empty" : ""}`}>
+        {visibleEvents.length === 0 ? (
+          <div className="agenda-empty-message" role="status">
+            <h2>Aún no tienes eventos</h2>
+            <p>Cuando agregues eventos, aparecerán aquí.</p>
+          </div>
+        ) : (
+          visibleEvents.map((event) => {
+            const isPendingInvitation = props.pendingInvitationUids.has(event.uid);
+            const visuals = eventVisuals(
+              event,
+              props.customCalendars,
+              props.currentUser,
+              props.sharedCalendarColors,
+              "agenda",
+              isPendingInvitation
+            );
+            return (
+              <button
+                key={event.uid}
+                onClick={() => props.onSelect(event)}
+                className={`agenda-item state-${event.state.toLowerCase()}${isPendingInvitation ? " pending-invitation" : ""}${visuals.sharedColor ? " shared-calendar-event" : ""}${visuals.layer ? " layer-calendar-event" : ""}`}
+                style={visuals.style}
+              >
+                <time>{formatAgendaStart(event.payload.start)}</time>
+                <div>
+                  <EventIndicators event={event} layer={visuals.layer} />
+                  <strong>{event.payload.title ?? "Evento"}</strong>
+                  <small>
+                    {props.pendingInvitationUids.has(event.uid) ? "Pendiente de respuesta" : stateLabel(event.state)}
+                  </small>
+                </div>
+              </button>
+            );
+          })
+        )}
       </main>
     );
   }

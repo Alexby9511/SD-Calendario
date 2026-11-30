@@ -67,6 +67,28 @@ def connect_ray(address, attempts: int = 2) -> None:
     raise RuntimeError("ray: could not connect to the cluster") from last_error
 
 
+def _scan_existing_raft_db_indices(data_dir: str) -> dict[str, tuple[int, int]]:
+    import json
+    import sqlite3
+
+    databases = {}
+    for path in Path(data_dir).glob("n*.db"):
+        uri = f"{path.resolve().as_uri()}?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=5) as connection:
+            meta = {
+                row[0]: json.loads(row[1])
+                for row in connection.execute("SELECT key, value FROM meta")
+            }
+            last_log_index = connection.execute(
+                "SELECT COALESCE(MAX(idx), 0) FROM log"
+            ).fetchone()[0]
+        databases[path.stem] = (
+            max(int(meta.get("snapshot_index", 0)), int(last_log_index)),
+            int(meta.get("current_term", 0)),
+        )
+    return databases
+
+
 def _wait_for_nodes(count: int, logger, timeout: float = 60.0) -> bool:
     """Wait until the Ray cluster has enough alive nodes to place the replicas."""
     deadline = time.monotonic() + timeout
@@ -158,6 +180,8 @@ def start_raft_cluster(
     death of this API process, so several API instances can serve the same
     cluster.
     """
+    import ray
+
     from server.ray_app.api import set_cluster
     from server.ray_app.logging_config import get_logger
     from server.ray_app.raft_actor import start_raft_cluster as start_replicas
@@ -166,6 +190,7 @@ def start_raft_cluster(
         PlacementError,
         head_placement_key,
         plan_node_placement,
+        stable_worker_resources,
     )
     from server.ray_app.raft_supervisor import start_supervisor
     from server.ray_app.raft_ticker import start_tickers
@@ -182,7 +207,59 @@ def start_raft_cluster(
                 raise PlacementError(
                     "raft: strict placement timed out waiting for alive nodes"
                 )
-        node_assignments = plan_node_placement(node_ids, placement_mode)
+        node_info = ray.nodes()
+        node_assignments = plan_node_placement(
+            node_ids, placement_mode, node_info
+        )
+        if (
+            placement_mode == "strict"
+            and node_assignments
+            and all(
+                target.startswith("resource:")
+                for target in node_assignments.values()
+            )
+        ):
+            resources = stable_worker_resources(node_info)
+            if resources:
+                scan = ray.remote(num_cpus=0)(_scan_existing_raft_db_indices)
+                scan_results = ray.get(
+                    [
+                        scan.options(resources={resource: 0.001}).remote(data_dir)
+                        for resource in resources
+                    ],
+                    timeout=30.0,
+                )
+                candidates = []
+                for resource, databases in zip(resources, scan_results):
+                    for replica_id, score in databases.items():
+                        if replica_id in node_ids:
+                            candidates.append(
+                                (score, replica_id, f"resource:{resource}")
+                            )
+                candidates.sort(
+                    key=lambda item: (
+                        -item[0][0],
+                        -item[0][1],
+                        item[1],
+                        item[2],
+                    )
+                )
+                existing_placements = {}
+                used_targets = set()
+                for _, replica_id, target in candidates:
+                    if (
+                        replica_id not in existing_placements
+                        and target not in used_targets
+                    ):
+                        existing_placements[replica_id] = target
+                        used_targets.add(target)
+                if existing_placements:
+                    node_assignments = plan_node_placement(
+                        node_ids,
+                        placement_mode,
+                        node_info,
+                        existing_placements=existing_placements,
+                    )
     except PlacementError as exc:
         if placement_mode != "strict":
             raise
