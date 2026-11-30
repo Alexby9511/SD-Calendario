@@ -3,8 +3,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, Moon, RefreshCw, 
 
 interface Props {
   user: string;
-  group: string;
-  keyId: string;
+  lastOpened: string;
   offline: boolean;
   view: "Día" | "Semana" | "Mes" | "Año" | "Agenda";
   title: string;
@@ -14,7 +13,6 @@ interface Props {
   online: boolean;
   theme: "dark" | "light";
   onLogout: () => void;
-  onGroup: (value: string) => void;
   onOffline: (value: boolean) => void;
   onView: (value: "Día" | "Semana" | "Mes" | "Año" | "Agenda") => void;
   onToday: () => void;
@@ -89,10 +87,8 @@ export function TopBar(props: Props) {
         <div className="popover-anchor" ref={accountRef}>
           <button className="user-avatar" aria-label="Cuenta activa" onClick={() => setAccountOpen((open) => !open)}>{props.user[0].toUpperCase()}</button>
           {accountOpen && <div className="top-popover account-popover">
-            <div className="account-identity"><span className="user-avatar large">{props.user[0].toUpperCase()}</span><div><strong>{props.user}</strong><small>{props.keyId}</small></div></div>
-            <label className="account-label" htmlFor="group-id">Group ID</label>
-            <input id="group-id" className="group-input" value={props.group} onChange={(e) => props.onGroup(e.target.value)} />
-            <button className="popover-action" onClick={props.onLogout}><LogOut size={15} /> Cerrar sesión</button>
+            <div className="account-identity"><span className="user-avatar large">{props.user[0].toUpperCase()}</span><div><strong>{props.user}</strong><small>{props.lastOpened}</small></div></div>
+            <button className="popover-action logout-action" onClick={props.onLogout}><LogOut size={15} /> Cerrar sesión</button>
           </div>}
         </div>
       </div>

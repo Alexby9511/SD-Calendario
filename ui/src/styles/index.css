@@ -98,6 +98,7 @@ button { cursor: pointer; }
 .switch-row input { accent-color: var(--accent); }
 .popover-action { width: 100%; height: 40px; border: 0; border-radius: 9px; background: transparent; color: var(--text); display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 12px; }
 .popover-action:hover { background: var(--hover); }
+.popover-action.logout-action:hover { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
 .account-popover { width: 270px; padding: 14px; }
 .account-identity { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .user-avatar.large { width: 44px; height: 44px; }

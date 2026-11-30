@@ -20,6 +20,25 @@ import type { Envelope, EnvelopeType, GroupEvent, SyncEntry } from "./types/prot
 const EVENTS_KEY = "sd-calendar-events";
 const SHARES_KEY = "sd-calendar-shares";
 const SESSION_KEY = "sd-calendar-session";
+const LAST_OPENED_KEY = "sd-calendar-last-opened";
+
+function formatLastOpened(value: Date): string {
+  const day = String(value.getDate()).padStart(2, "0");
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const year = value.getFullYear();
+  const hours = value.getHours();
+  const minutes = String(value.getMinutes()).padStart(2, "0");
+  const period = hours >= 12 ? "PM" : "AM";
+  const hour12 = hours % 12 || 12;
+  return `${day}/${month}/${year} · ${hour12}:${minutes} ${period}`;
+}
+
+function loadLastLogin(user: string): string | null {
+  const stored = localStorage.getItem(`${LAST_OPENED_KEY}:${user}`);
+  if (!stored) return null;
+  const date = new Date(stored);
+  return Number.isNaN(date.getTime()) ? null : formatLastOpened(date);
+}
 
 function isStoredEvent(value: unknown): value is GroupEvent {
   if (typeof value !== "object" || value === null) return false;
@@ -76,6 +95,20 @@ export default function App() {
     }
   });
   const [checkingSession, setCheckingSession] = useState(Boolean(session));
+  const [lastLogin, setLastLogin] = useState<string | null>(null);
+  const handlingNewLogin = useRef(false);
+
+  useEffect(() => {
+    if (!session) {
+      setLastLogin(null);
+      return;
+    }
+    if (handlingNewLogin.current) {
+      handlingNewLogin.current = false;
+      return;
+    }
+    setLastLogin(loadLastLogin(session.user_id));
+  }, [session]);
 
   useEffect(() => {
     if (!session) {
@@ -109,6 +142,11 @@ export default function App() {
   if (!session) {
     return (
       <AuthScreen onAuthenticated={(nextSession) => {
+        const previousLogin = loadLastLogin(nextSession.user_id);
+        const loginAt = new Date();
+        handlingNewLogin.current = true;
+        setLastLogin(previousLogin ?? formatLastOpened(loginAt));
+        localStorage.setItem(`${LAST_OPENED_KEY}:${nextSession.user_id}`, loginAt.toISOString());
         localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
         setSession(nextSession);
       }} />
@@ -119,6 +157,7 @@ export default function App() {
       key={session.user_id}
       user={session.user_id}
       token={session.access_token}
+      lastLogin={lastLogin}
       onLogout={() => {
         localStorage.removeItem(SESSION_KEY);
         setSession(null);
@@ -130,14 +169,15 @@ export default function App() {
 interface CalendarAppProps {
   user: string;
   token: string;
+  lastLogin: string | null;
   onLogout: () => void;
 }
 
-function CalendarApp({ user, token, onLogout }: CalendarAppProps) {
+function CalendarApp({ user, token, lastLogin, onLogout }: CalendarAppProps) {
   const loadedEventsUser = useRef(user);
   const loadedSharesUser = useRef(user);
   const activeUser = useRef(user);
-  const [group, setGroup] = useState("grupo-core");
+  const [group] = useState("grupo-core");
   const [deployment] = useState("local");
   const [date, setDate] = useState(() => new Date());
   const [view, setView] = useState<"Día" | "Semana" | "Mes" | "Año" | "Agenda">("Semana");
@@ -750,12 +790,12 @@ function CalendarApp({ user, token, onLogout }: CalendarAppProps) {
   return (
     <div className={`app-shell ${sidebarOpen ? "" : "sidebar-collapsed"}`}>
       <TopBar
-        user={user} group={group} keyId={keyIdFor(user)}
+        user={user} lastOpened={lastLogin ? `Últ. vez: ${lastLogin}` : "Últ. vez: sin registros"}
         offline={offline} view={view} title={title} syncError={syncError}
         pending={outbox.filter((item) => item.state !== "SENT").length}
         cursor={cursor} online={online} theme={theme}
         onLogout={onLogout}
-        onGroup={setGroup} onOffline={setOffline}
+        onOffline={setOffline}
         onView={(nextView) => {
           setNavDirection("next");
           setView(nextView);
