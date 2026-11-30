@@ -18,7 +18,11 @@ if ray is not None:
         _QUERY_TIMEOUT_ERRORS += (ray_timeout_error,)
 
 from .coordinator import Coordinator, CoordinatorActor
-from .fsm import event_calendar_shares, event_view_for_user
+from .fsm import (
+    event_calendar_shares,
+    event_view_for_user,
+    freebusy_event_view_for_user,
+)
 from .auth import (
     AuthenticationNotConfigured,
     TokenRegistry,
@@ -133,29 +137,35 @@ def _can_view_event(
     event: Dict[str, Any], user_id: str, calendar_shares: Dict[str, Any]
 ) -> bool:
     """Check whether the user may view the event under its sharing rules."""
-    if event.get("visibility", "private") == "public" or (
-        event.get("organizer") == user_id
-        or user_id in event.get("participants", [])
-    ):
+    if event.get("organizer") == user_id or user_id in event.get("participants", []):
         return True
-    return bool(
-        any(
-            user_id in share.get("users", [])
-            and share.get("permission") in ("details", "edit")
-            for share in event_calendar_shares(event, calendar_shares)
-        )
+    shares = event_calendar_shares(event, calendar_shares)
+    if any(
+        user_id in share.get("users", [])
+        and share.get("permission") == "freebusy"
+        for share in shares
+    ):
+        return False
+    return event.get("visibility", "private") == "public" or any(
+        user_id in share.get("users", [])
+        and share.get("permission") in ("details", "edit")
+        for share in shares
     )
 
 
 def _visible_snapshot(snapshot: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """Filter and redact a calendar snapshot for the requesting user."""
     calendar_shares = snapshot.get("calendar_shares", {})
+    events = {}
+    for uid, event in snapshot.get("events", {}).items():
+        if _can_view_event(event, user_id, calendar_shares):
+            events[uid] = event_view_for_user(event, user_id)
+            continue
+        masked = freebusy_event_view_for_user(event, user_id, calendar_shares)
+        if masked is not None:
+            events[uid] = masked
     return {
-        "events": {
-            uid: event_view_for_user(event, user_id)
-            for uid, event in snapshot.get("events", {}).items()
-            if _can_view_event(event, user_id, calendar_shares)
-        },
+        "events": events,
         "applied_index": snapshot.get("applied_index", 0),
     }
 

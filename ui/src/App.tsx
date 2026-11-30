@@ -4,7 +4,7 @@ import { Sidebar } from "./components/Sidebar";
 import { CalendarGrid } from "./components/CalendarGrid";
 import { EventModal } from "./components/EventModal";
 import { AuthScreen } from "./components/AuthScreen";
-import type { CalendarShare, CalendarSharePermission, CustomCalendar, SharedCalendarId } from "./types/protocol";
+import type { CalendarShare, CalendarSharePermission, CustomCalendar, MaskedSharedEvent, SharedCalendarId } from "./types/protocol";
 import { EventDetailModal } from "./components/EventDetailModal";
 import { DistributedInspector } from "./components/DistributedInspector";
 import { ulid } from "./lib/canonical";
@@ -51,6 +51,10 @@ function isStoredEvent(value: unknown): value is GroupEvent {
     typeof event.payload === "object" &&
     event.payload !== null
   );
+}
+
+function isMaskedSharedEvent(event: GroupEvent | MaskedSharedEvent): event is MaskedSharedEvent {
+  return "masked" in event && event.masked === true;
 }
 
 function loadStoredEvents(user: string): GroupEvent[] {
@@ -504,7 +508,22 @@ function CalendarApp({ user, token, lastLogin, onLogout }: CalendarAppProps) {
       const next = advanceCursor(allEntries, snapshotPage.next, deployment, user);
       setCursor(next);
       setEntries(allEntries);
-      const serverEvents = Object.values(snapshotPage.snapshot?.events ?? {});
+      const serverEvents = Object.values(snapshotPage.snapshot?.events ?? {}).map((event): GroupEvent =>
+        isMaskedSharedEvent(event)
+          ? {
+              uid: event.uid,
+              sequence: 0,
+              state: "CONFIRMED",
+              organizer: event.owner,
+              kind: "personal",
+              participants: [],
+              masked: true,
+              maskedOwner: event.owner,
+              maskedAvailability: event.availability,
+              payload: { start: event.start, end: event.end }
+            }
+          : event
+      );
       const serverAttendance = snapshotPage.snapshot?.attendance ?? {};
       const serverCounters = snapshotPage.snapshot?.counters ?? {};
       const pendingItems = getOutbox().filter((item) =>

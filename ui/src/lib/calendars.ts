@@ -44,6 +44,10 @@ export function isEventVisibleToUser(
   return event.organizer === currentUser
     || event.participants.includes(currentUser)
     || (
+      event.masked === true
+      && visibleUsers.includes(event.organizer)
+    )
+    || (
       visibleUsers.includes(event.organizer)
       && calendarShares.some((share) =>
         share.owner === event.organizer

@@ -194,6 +194,54 @@ def test_calendar_share_rejects_unregistered_users(client):
     assert response.json()["detail"]["reason"] == "share_user_not_registered"
 
 
+def test_freebusy_shared_events_are_redacted_from_calendar_reads(client):
+    event = personal_command(
+        "01J00000000000000000000064",
+        "alice",
+        "alice:health-event",
+        "2026-11-21T10:00:00Z",
+        "2026-11-21T11:00:00Z",
+    )
+    event["payload"].update({
+        "calendar_id": "health",
+        "availability": "free",
+        "visibility": "public",
+        "title": "Cita privada",
+        "description": "Detalle privado",
+        "location": "Dirección privada",
+        "participants": ["invitado"],
+    })
+    assert client.post("/v1/commands", json=event, headers=headers()).status_code == 200
+
+    share = command("01J00000000000000000000063")
+    share["type"] = "SHARE_CALENDAR"
+    share["uid"] = "alice:calendar:health"
+    share["payload"] = {
+        "calendar": "health",
+        "users": ["bob"],
+        "permission": "freebusy",
+    }
+    assert client.post("/v1/commands", json=share, headers=headers()).status_code == 200
+
+    sync_snapshot = client.get("/v1/sync", headers=headers("bob")).json()["snapshot"]
+    sync_event = sync_snapshot["events"]["alice:health-event"]
+    kv_event = client.get("/v1/kv/*", headers=headers("bob")).json()["events"][
+        "alice:health-event"
+    ]
+    expected = {
+        "uid": "alice:health-event",
+        "start": "2026-11-21T10:00:00Z",
+        "end": "2026-11-21T11:00:00Z",
+        "availability": "available",
+        "owner": "alice",
+        "masked": True,
+    }
+    assert sync_event == expected
+    assert kv_event == expected
+    assert "alice:health-event" not in sync_snapshot["attendance"]
+    assert "alice:health-event" not in sync_snapshot["counters"]
+
+
 def test_registration_validates_identifier_and_password(client):
     """Verify that registration validates identifier and password."""
     invalid_id = client.post(

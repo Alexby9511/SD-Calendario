@@ -54,6 +54,39 @@ def event_calendar_shares(
     ]
 
 
+def freebusy_event_view_for_user(
+    event: Dict[str, Any],
+    user_id: str,
+    calendar_shares: Dict[str, Dict[str, Dict[str, Any]]],
+) -> Optional[Dict[str, Any]]:
+    """Build the minimal event view granted by a free-busy calendar share."""
+    if event.get("organizer") == user_id:
+        return None
+    if event.get("state") in ("CANCELLED", "EXPIRED", "NOT_CONFIRMED"):
+        return None
+    payload = event.get("payload")
+    if not isinstance(payload, dict) or payload.get("hide_from_freebusy", False):
+        return None
+    start = payload.get("start")
+    end = payload.get("end")
+    if not isinstance(start, str) or not isinstance(end, str):
+        return None
+    if not any(
+        user_id in share.get("users", [])
+        and share.get("permission") == "freebusy"
+        for share in event_calendar_shares(event, calendar_shares)
+    ):
+        return None
+    return {
+        "uid": event["uid"],
+        "start": start,
+        "end": end,
+        "availability": "available" if payload.get("availability") == "free" else "busy",
+        "owner": event["organizer"],
+        "masked": True,
+    }
+
+
 def command_view_for_user(
     command: Dict[str, Any], event: Dict[str, Any], user_id: str
 ) -> Dict[str, Any]:
@@ -767,11 +800,20 @@ class CalendarFSM:
             for uid, event in self.events.items()
             if self._can_view_event(event, user_id)
         ]
+        visible_events = {
+            uid: event_view_for_user(self.events[uid], user_id)
+            for uid in visible_uids
+        }
+        for uid, event in self.events.items():
+            if uid in visible_events:
+                continue
+            masked = freebusy_event_view_for_user(
+                event, user_id, self.calendar_shares
+            )
+            if masked is not None:
+                visible_events[uid] = masked
         page["snapshot"] = {
-            "events": {
-                uid: event_view_for_user(self.events[uid], user_id)
-                for uid in visible_uids
-            },
+            "events": visible_events,
             "attendance": {
                 uid: copy.deepcopy(self.attendance.get(uid, {}))
                 for uid in visible_uids
@@ -1012,16 +1054,19 @@ class CalendarFSM:
 
     def _can_view_event(self, event: Dict[str, Any], user_id: str) -> bool:
         """Check whether the user may view the event."""
-        if event.get("visibility", "private") == "public" or self._event_involves(
-            event, user_id
-        ):
+        if self._event_involves(event, user_id):
             return True
-        return bool(
-            any(
-                user_id in share.get("users", [])
-                and share.get("permission") in ("details", "edit")
-                for share in event_calendar_shares(event, self.calendar_shares)
-            )
+        shares = event_calendar_shares(event, self.calendar_shares)
+        if any(
+            user_id in share.get("users", [])
+            and share.get("permission") == "freebusy"
+            for share in shares
+        ):
+            return False
+        return event.get("visibility", "private") == "public" or any(
+            user_id in share.get("users", [])
+            and share.get("permission") in ("details", "edit")
+            for share in shares
         )
 
     def _can_edit_event(self, event: Dict[str, Any], user_id: str) -> bool:

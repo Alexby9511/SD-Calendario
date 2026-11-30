@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
-import { Megaphone, ShieldCheck, UserRound, UsersRound, VolumeX } from "lucide-react";
+import { CircleCheck, CircleX, Megaphone, ShieldCheck, UserRound, UsersRound, VolumeX } from "lucide-react";
 import type { CustomCalendar, GroupEvent } from "../types/protocol";
 import { localConflict } from "../lib/conflicts";
 import { eventCustomCalendarId, isEventCalendarVisible } from "../lib/calendars";
@@ -177,6 +177,22 @@ function eventLocalDateKey(value?: string) {
   if (!value) return "";
   const date = new Date(value.replace(" ", "T"));
   return Number.isNaN(date.getTime()) ? "" : localDateKey(date);
+}
+
+function MaskedAvailability({ event }: { event: GroupEvent }) {
+  const isAvailable = event.maskedAvailability === "available";
+  const owner = event.maskedOwner ?? event.organizer;
+  return (
+    <span className={`masked-availability ${isAvailable ? "available" : "busy"}`}>
+      {isAvailable
+        ? <CircleCheck size={14} aria-hidden="true" />
+        : <CircleX size={14} aria-hidden="true" />}
+      <span className="masked-availability-copy">
+        <strong>{owner} está {isAvailable ? "disponible" : "ocupado"}</strong>
+        <small>{isAvailable ? "Horario libre" : "No disponible en este horario"}</small>
+      </span>
+    </span>
+  );
 }
 
 function formatAgendaStart(value?: string) {
@@ -380,6 +396,17 @@ export function CalendarGrid(props: Props) {
               "agenda",
               isPendingInvitation
             );
+            if (event.masked) {
+              return (
+                <div
+                  key={event.uid}
+                  className={`agenda-item masked-event${visuals.sharedColor ? " shared-calendar-event" : ""}`}
+                  style={visuals.style}
+                >
+                  <MaskedAvailability event={event} />
+                </div>
+              );
+            }
             return (
               <button
                 key={event.uid}
@@ -485,6 +512,17 @@ export function CalendarGrid(props: Props) {
                 "month",
                 isPendingInvitation
               );
+              if (event.masked) {
+                return (
+                  <div
+                    key={event.uid}
+                    className={`month-event masked-event state-${event.state.toLowerCase()}${visuals.sharedColor ? " shared-calendar-event" : ""}`}
+                    style={visuals.style}
+                  >
+                    <MaskedAvailability event={event} />
+                  </div>
+                );
+              }
               return (
                 <button
                   key={event.uid}
@@ -543,7 +581,29 @@ export function CalendarGrid(props: Props) {
         const durationMinutes = start && end && end > start
           ? (end.getTime() - start.getTime()) / 60_000
           : 60;
-        const conflict = localConflict(event, props.personalEvents);
+        const conflict = event.masked ? false : localConflict(event, props.personalEvents);
+        if (event.masked) {
+          return (
+            <div
+              key={event.uid}
+              className={`calendar-event masked-event state-${event.state.toLowerCase()} personal-event${visuals.sharedColor ? " shared-calendar-event" : ""}`}
+              style={{
+                ...visuals.style,
+                left: props.view === "Día"
+                  ? 74
+                  : 68 + ((gridWidth - 68) / 7) * dayIndex + 6,
+                width: props.view === "Día"
+                  ? undefined
+                  : Math.max(60, (gridWidth - 68) / 7 - 12),
+                top,
+                height: (durationMinutes / 60) * HOUR_HEIGHT,
+                minHeight: 0
+              }}
+            >
+              <MaskedAvailability event={event} />
+            </div>
+          );
+        }
         return (
           <button
             key={event.uid}

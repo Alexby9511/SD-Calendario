@@ -55,12 +55,21 @@ export interface SyncEntry {
   counters?: Record<string, { proposed_start?: string; proposed_end?: string }>;
 }
 
+export interface MaskedSharedEvent {
+  uid: string;
+  start: string;
+  end: string;
+  availability: "busy" | "available";
+  owner: string;
+  masked: true;
+}
+
 export interface SyncPage {
   entries: SyncEntry[];
   next: number;
   as_of: number;
   snapshot?: {
-    events: Record<string, GroupEvent>;
+    events: Record<string, GroupEvent | MaskedSharedEvent>;
     attendance: Record<string, Record<string, string>>;
     counters: Record<string, Record<string, { proposed_start?: string; proposed_end?: string }>>;
     calendar_shares: CalendarShare[];
@@ -81,6 +90,9 @@ export interface GroupEvent {
   organizer: string;
   kind: "personal" | "group";
   participants: string[];
+  masked?: boolean;
+  maskedOwner?: string;
+  maskedAvailability?: "busy" | "available";
   payload: {
     title?: string;
     description?: string;
