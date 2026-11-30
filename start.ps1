@@ -32,6 +32,7 @@ if ($secret.Length -lt 32) {
 $previousSkipBuild = $env:SDCAL_SKIP_BUILD
 if ($Rebuild) {
     $env:SDCAL_SKIP_BUILD = "0"
+    Write-Host "Se construiran las imagenes desde el codigo actual (con cache de Docker)."
 }
 elseif ([string]::IsNullOrWhiteSpace($env:SDCAL_SKIP_BUILD)) {
     $imagePrefix = $env:SDCAL_IMAGE
@@ -47,6 +48,12 @@ elseif ([string]::IsNullOrWhiteSpace($env:SDCAL_SKIP_BUILD)) {
         }
     }
     $env:SDCAL_SKIP_BUILD = if ($imagesExist) { "1" } else { "0" }
+    if ($imagesExist) {
+        Write-Host "Se reutilizaran las imagenes Docker existentes."
+    }
+    else {
+        Write-Host "Falta alguna imagen; se construiran las imagenes (con cache de Docker)."
+    }
 }
 
 $previousAuthSecret = $env:SDCAL_AUTH_SECRET

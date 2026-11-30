@@ -40,6 +40,10 @@ secret locally.
 The first run may take a few minutes while Docker downloads dependencies and
 builds the images. When it finishes, the APIs are available at
 `http://localhost:8081`, `http://localhost:8082`, and `http://localhost:8083`.
+On PowerShell, `.\start.ps1` reuses the existing head, worker, and API images
+when all three are present; it builds them if any image is missing. Use
+`.\start.ps1 -Rebuild` to force a build from the current source. You can also
+set `SDCAL_SKIP_BUILD=1` to skip building explicitly.
 
 ## 🌐 Start the web interface
 
